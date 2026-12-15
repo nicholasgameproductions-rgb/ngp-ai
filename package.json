@@ -1,12 +1,12 @@
 {
   "name": "ngp-ai",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --remote",
     "deploy": "wrangler deploy",
-    "test": "node --check public/app.js && node --check public/local-chat.js && node --check public/cpu-worker.js && node --check public/cpu-safety.js && node --test",
+    "test": "node --check public/app.js && node --test",
     "build": "node scripts/build.mjs"
   },
   "devDependencies": {
@@ -15,8 +15,6 @@
   },
   "dependencies": {
     "markdown-it": "15.0.3",
-    "katex": "0.19.1",
-    "@mlc-ai/web-llm": "0.2.88",
-    "@huggingface/transformers": "3.8.1"
+    "katex": "0.19.1"
   }
 }
