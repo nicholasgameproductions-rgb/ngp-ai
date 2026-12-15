@@ -15,5 +15,5 @@ test('uses compact plan when preferred reservation does not fit',async()=>{
   const BUDGET={idFromName:()=>1,get:()=>({fetch:async()=>Response.json({ok:true,index:1})})};
   let model;const AI={run:async(id)=>{model=id;return new ReadableStream({start(c){c.close()}})}};
   const response=await worker.fetch(req({model:'auto',messages:[{role:'user',content:'Derive an equation'}]}),{BUDGET,AI});
-  assert.equal(response.status,200);assert.equal(model,'@cf/openai/gpt-oss-20b');assert.equal(response.headers.get('X-NGP-Economy'),'1');
+  assert.equal(response.status,200);assert.equal(model,'@cf/ibm-granite/granite-4.0-h-micro');assert.equal(response.headers.get('X-NGP-Economy'),'1');
 });

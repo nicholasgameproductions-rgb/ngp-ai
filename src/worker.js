@@ -1,7 +1,7 @@
 import {modes,localReply,requestOptions,resetAt} from './routing.js';
 export {UsageBudget} from './budget.js';
 
-const base=String.raw`You are NGP AI, an independent assistant by Nicholas Game Productions. You use OpenAI's open-weight GPT-OSS models on Cloudflare; you are not ChatGPT. State your product identity and underlying model accurately. Match the user's language; short greetings like wsp, yo, and hi default to English. Answer simple questions directly. For hard problems, reason carefully, check calculations and assumptions, and explain relevant steps. Ask only useful clarifying questions. Do not claim access to web search, tools, or private information that is unavailable. Use normal Markdown for headings, lists, tables and fenced code; use \( ... \) or \[ ... \] for math. Prioritize finishing the answer within the available output budget.`;
+const base=String.raw`You are NGP AI, an independent assistant by Nicholas Game Productions. You use open-weight language models hosted on Cloudflare; you are not ChatGPT. State your product identity and underlying model accurately. Match the user's language; short greetings like wsp, yo, and hi default to English. Answer simple questions directly. For hard problems, reason carefully, check calculations and assumptions, and explain relevant steps. Ask only useful clarifying questions. Do not claim access to web search, tools, or private information that is unavailable. Use normal Markdown for headings, lists, tables and fenced code; use \( ... \) or \[ ... \] for math. Prioritize finishing the answer within the available output budget.`;
 const buckets=new Map();
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const sseHeaders=(model,mode)=>({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-NGP-Model':model,'X-NGP-Mode':mode});
@@ -24,7 +24,7 @@ export default {async fetch(request,env){
     if(authorized&&env.BUDGET){
       try{const r=await budget(env).fetch('https://budget.internal/status');if(r.ok)usage=await r.json()}catch{}
     }
-    return json({ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,reset:resetAt()});
+    return json({version:'1.7.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,reset:resetAt()});
   }
   if(url.pathname!=='/api/chat')return json({error:'Not found.'},404);
   if(request.method!=='POST')return json({error:'Use POST.'},405);

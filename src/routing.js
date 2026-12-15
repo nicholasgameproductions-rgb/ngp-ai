@@ -1,14 +1,15 @@
 export const models = {
+  economy:{id:'@cf/ibm-granite/granite-4.0-h-micro',name:'Granite 4.0 Micro',inputRate:1542,outputRate:10158},
   fast:{id:'@cf/openai/gpt-oss-20b',name:'GPT-OSS 20B',inputRate:18182,outputRate:27273},
   deep:{id:'@cf/openai/gpt-oss-120b',name:'GPT-OSS 120B',inputRate:31818,outputRate:68182}
 };
-export const modes=['auto','fast','deep'];
+export const modes=['auto','fast','deep','economy'];
 export const resetAt=(now=Date.now())=>new Date(Math.floor(now/86400000)*86400000+86400000).toISOString();
 export function localReply(messages,instructions){
   if(instructions||messages.length!==1)return null;
   const text=messages[0].content.trim().toLowerCase().replace(/[!?.,]+$/,'');
   if(/^(what are you|who are you|what is ngp ai|are you chatgpt)$/.test(text))
-    return 'I’m NGP AI, an independent assistant by Nicholas Game Productions. I use OpenAI’s open-weight GPT-OSS models hosted on Cloudflare. I’m not the ChatGPT service.';
+    return 'I’m NGP AI, an independent assistant by Nicholas Game Productions. I use open-weight AI models hosted on Cloudflare. I’m not the ChatGPT service.';
   if(/^(hi|hey|hello|yo|wsp|sup|what's up|whats up)$/.test(text))
     return /^(yo|wsp|sup|what's up|whats up)$/.test(text)?'Hey! What’s up?':'Hey! How can I help?';
   if(/^(thanks|thank you|thx|ty)$/.test(text))return 'You’re welcome!';
@@ -20,7 +21,7 @@ export function planRequest(mode,messages,instructions='',compact=false){
   const substantial=/\b(prove|derive|debug|refactor|algorithm|architecture|calculus|differential equation|step.by.step|reasoning|solve|audit|optimize|proof|complex|equation|troubleshoot)\b/i.test(last);
   const detailed=/\b(complete|full|long|detailed|comprehensive|thorough|entire|continue|expand|essay|script|code|implement)\b/i.test(last);
   const technical=substantial||(/^(continue|fix it|try again|why|explain more)\b/i.test(last)&&/\b(code|equation|algorithm|error|debug|proof)\b/i.test(recent));
-  const selected=mode==='deep'||(mode==='auto'&&technical)?'deep':'fast';
+  const selected=mode==='economy'?'economy':mode==='deep'||(mode==='auto'&&technical)?'deep':'fast';
   const model=models[selected];
   const maxTokens=compact?(detailed||technical?1536:512):selected==='deep'?(detailed||technical?6144:3072):(detailed||technical||last.length>1200?3072:last.length>240?1536:768);
   const contextLimit=compact?6000:selected==='deep'?28000:14000;
@@ -40,6 +41,6 @@ export function planRequest(mode,messages,instructions='',compact=false){
 export function requestOptions(mode,messages,instructions=''){
   const preferred=planRequest(mode,messages,instructions);
   if(mode!=='auto')return [preferred];
-  const compact=planRequest('fast',messages,instructions,true);
+  const compact=planRequest('economy',messages,instructions,true);
   return compact.reserved<preferred.reserved?[preferred,compact]:[preferred];
 }

@@ -12,6 +12,7 @@ NGP AI runs on Cloudflare Workers with GPT-OSS models. It is not the ChatGPT ser
 | --- | --- |
 | Auto | Selects a model based on the question. Uses a smaller budget when free capacity is low. |
 | GPT-OSS 20B | Everyday questions, writing and quick coding help. |
+| Granite 4.0 Micro | Economy cloud model; low-cost everyday questions. |
 | GPT-OSS 120B | More demanding reasoning, technical work and longer answers. |
 | Qwen 0.5B (CPU) | No WebGPU required; lightweight local model. |
 | Qwen 1.5B (on device) | Smaller browser model, no cloud inference quota. |
@@ -83,3 +84,7 @@ Maintained by Nicholas Game Productions.
 ### Compatibility
 
 Settings reports WebGPU availability. GPU modes offer a CPU fallback if the adapter is missing or initialization fails. CPU mode runs off the UI thread, with a timeout for stalled inference. While streaming, responses are shown as text and formatted when finished to reduce browser CPU use. The interface can still display text if the rich formatting bundle fails. Model downloads need network access and enough storage and memory. No local mode is guaranteed to run on every device.
+
+### Reliability and checks
+
+Auto now reserves Granite 4.0 Micro as its compact cloud alternative. The economy model is less capable than the 120B model but uses fewer neurons. The rates used by the estimator are listed in the Workers AI pricing documentation. Settings shows the backend release, device compatibility and estimated usage. The frontend keeps saved chats available when cloud inference is unavailable. The asset build rejects any file larger than Cloudflare's 25 MiB limit. The ONNX CPU model is pinned to the published model revision. `npm test` checks frontend element references and model selection in addition to the routing, stream, budget and renderer tests. Tests use mocked inference; they do not consume the free model allowance or verify live model quality.

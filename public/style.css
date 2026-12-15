@@ -204,3 +204,6 @@ footer { width:min(850px,100%); padding:0 30px 12px; }
 .local-note{margin:0 0 8px;padding:0 4px;color:var(--muted);font-size:.78em}
 
 .content{min-width:0;overflow-wrap:anywhere}.content pre{overflow-wrap:normal}.header-title{max-width:min(32vw,320px)}.model-field select{max-width:220px}.local-note:empty{display:none}.actions button{border-radius:6px}.chatrow .more:hover{background:var(--hover)}@media(max-width:480px){.header-title{max-width:none}.model-field select{max-width:100%}.toolbar{column-gap:6px;row-gap:3px}.model-field{min-width:135px}}
+
+/* Visible focus, predictable reading width, and no oversized controls at narrow widths. */
+#releaseStatus{text-align:left;margin:4px 0}.model-field select{max-width:min(230px,100%)}.header-title{flex-shrink:1}.content{overflow-wrap:anywhere}.message.user .content{max-width:min(90%,680px)}@media(max-width:480px){.toolbar{align-items:center}.model-field select{max-width:100%}.header-title{min-width:0}.content .table-wrap,.content .equation{max-width:100%}}

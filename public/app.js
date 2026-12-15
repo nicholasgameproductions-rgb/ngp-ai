@@ -57,7 +57,7 @@ function history(){
   }
 }
 
-function switchChat(){ $('model').value=current.model||'auto';renderedCount=-1;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary chat':'Temporary chat';$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value='';attachment=null;showAttachment();render();history();setModel();if(mobile.matches)setSidebar(false);$('prompt').focus() }
+function switchChat(){ $('model').value=current.model||'auto';if(!$('model').value)$('model').value='auto';renderedCount=-1;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary chat':'Temporary chat';$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value='';attachment=null;showAttachment();render();history();setModel();if(mobile.matches)setSidebar(false);$('prompt').focus() }
 function newChat(temp=false){if(running)return;temporary=temp;current=create();switchChat()}
 function markdown(parent,source){
   // Model HTML is disabled by the Markdown parser; KaTeX is rendered with trust off.
@@ -105,7 +105,7 @@ function render(){
     if(m.role==='assistant'){if(running&&i===current.messages.length-1){content.textContent=m.content||'Writing a response…';content.style.whiteSpace='pre-wrap';}else markdown(content,m.content||'Writing a response…');}
     else content.textContent=m.display||m.content;
     row.append(content);
-    if(m.economy&&!running)row.append(el('p','Auto used a smaller response budget to conserve free usage.','response-note'));
+    if(m.economy&&!running)row.append(el('p','Auto selected the economy model to conserve free usage.','response-note'));
     if(m.incomplete&&!running)row.append(el('p','Response may be incomplete.','response-note'));
     if(!running){
       const actions=el('div',undefined,'actions');
@@ -137,11 +137,12 @@ function render(){
   if(atBottom||changedChat)viewport.scrollTop=viewport.scrollHeight;
 }
 
-function setModel(){current.model=$('model').value;if(!isLocal(current.model))releaseLocal();$('localNote').hidden=!isLocal(current.model);$('localNote').textContent=current.model==='local-cpu'?'CPU inference · No cloud quota. The first run downloads a model.':'On-device AI · No cloud quota. Model download required.';$('modeNote').textContent=isLocal(current.model)?localModes[current.model].name:current.model==='auto'?'Auto model selection':current.model==='deep'?'GPT-OSS 120B':'GPT-OSS 20B';if(current.messages.length)persist()}
+function setModel(){current.model=$('model').value;if(!isLocal(current.model))releaseLocal();$('localNote').hidden=!isLocal(current.model);$('localNote').textContent=current.model==='local-cpu'?'CPU inference · No cloud quota. The first run downloads a model.':'On-device AI · No cloud quota. Model download required.';$('modeNote').textContent=isLocal(current.model)?localModes[current.model].name:current.model==='auto'?'Auto model selection':current.model==='deep'?'GPT-OSS 120B':current.model==='economy'?'Granite 4.0 Micro':'GPT-OSS 20B';if(current.messages.length)persist()}
 function showAttachment(){const box=$('attachment');box.replaceChildren();if(attachment){const b=el('button','Remove '+attachment.name);b.type='button';b.onclick=()=>{attachment=null;showAttachment();$('attach').focus()};box.append(b)}}
 async function generate(){
   if(running)return;
   const chat=current, ctrl=new AbortController(), previousFocus=document.activeElement;
+  if(!navigator.onLine&&!isLocal(chat.model)){$('notice').textContent='You are offline. Reconnect or use a downloaded local model.';return;}
   running=ctrl;
   $('send').hidden=true;$('stop').hidden=false;$('model').disabled=true;
   $('newChat').disabled=true;$('temp').disabled=true;history();
@@ -200,7 +201,7 @@ async function generate(){
 
 $('composer').onsubmit=e=>{e.preventDefault();if(running)return;const v=$('prompt').value.trim();if(!v&&!attachment){if(current.messages.at(-1)?.role==='user')generate();return}const display=v+(attachment?'\n[Attached: '+attachment.name+']':''), content=v+(attachment?'\n\nAttached text file ('+attachment.name+'):\n'+attachment.text:'');if(content.length>24000){$('notice').textContent='Message is too large.';return}if(!current.messages.length)current.title=(v||attachment.name).slice(0,55);if(current.messages.at(-1)?.role==='user'&&!confirm('Replace the unanswered message?'))return;if(current.messages.at(-1)?.role==='user')current.messages.pop();current.messages.push({role:'user',content,display});$('prompt').value='';$('prompt').style.height='';attachment=null;showAttachment();persist();generate()};
 $('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}};$('prompt').oninput=()=>{$('prompt').style.height='auto';$('prompt').style.height=Math.min($('prompt').scrollHeight,180)+'px'};
-$('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;write('ngp.prefs',prefs);setModel();if(isLocal(current.model))checkDevice();};$('temp').onclick=()=>{if(temporary&&current.messages.length&&!confirm('Leave this temporary chat? It will not be saved.'))return;newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;if(f.size>20000){$('notice').textContent='Text attachments must be under 20 KB.';return}attachment={name:f.name,text:await f.text()};showAttachment()};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus()});
+$('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;write('ngp.prefs',prefs);setModel();if(isLocal(current.model))checkDevice();};$('temp').onclick=()=>{if(temporary&&current.messages.length&&!confirm('Leave this temporary chat? It will not be saved.'))return;newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;if(f.size>20000){$('notice').textContent='Text attachments must be under 20 KB.';return}try{const text=await f.text();if(text.includes('\0'))throw Error('Binary file');attachment={name:f.name,text};showAttachment()}catch{$('notice').textContent='Could not read the file as text.';}};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus()});
 $('export').onclick=()=>{if(!current.messages.length)return;const data=new Blob([current.messages.map(m=>'## '+(m.role==='user'?'You':'NGP AI')+'\n\n'+m.content).join('\n\n')],{type:'text/markdown'}),url=URL.createObjectURL(data),a=el('a');a.href=url;a.download='ngp-conversation.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 function theme(){document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('instructions').value=prefs.instructions||'';$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=sessionStorage.getItem('ngp.access')||'';$('prefs').showModal();refreshStatus();checkDevice()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,instructions:$('instructions').value,largeText:$('largeText').checked,contrast:$('contrast').checked};write('ngp.prefs',prefs);sessionStorage.setItem('ngp.access',$('access').value);theme();refreshStatus()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){chats=[];write('ngp.chats',chats);newChat()}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches);newChat();$('prompt').blur();refreshStatus(true);if(isLocal(current.model))checkDevice();
 async function refreshStatus(initial=false){
@@ -209,12 +210,13 @@ async function refreshStatus(initial=false){
     const res=await fetch('/api/status',{headers:key?{Authorization:'Bearer '+key}:{}});
     if(!res.ok)throw Error();
     const s=await res.json();
+    $('releaseStatus').textContent=s.version?'Server v'+s.version:'Server online';
     $('usageStatus').textContent=s.usage
       ?Math.max(0,Math.round(100*(1-s.usage.reserved/s.usage.limit)))+'% of estimated workspace budget remaining. Resets daily at '+new Date(s.usage.reset).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' local time.'
       :s.locked?'Enter your access key to view the budget.':'Usage estimate unavailable.';
-    if(initial&&!s.ready)$('notice').textContent='AI or usage protection is not configured.';
-    else if(initial&&s.locked&&!key)$('notice').textContent='This workspace requires an access key. Open Settings.';
-  }catch{$('usageStatus').textContent='Backend status unavailable.';if(initial)$('notice').textContent='Backend unavailable.';}
+    if(initial&&!s.ready&&!isLocal(current.model))$('notice').textContent='AI or usage protection is not configured.';
+    else if(initial&&s.locked&&!key&&!isLocal(current.model))$('notice').textContent='This workspace requires an access key. Open Settings.';
+  }catch{$('usageStatus').textContent='Backend status unavailable.';if(initial&&!isLocal(current.model))$('notice').textContent='Cloud backend unavailable. You can still use a compatible local model.';}
 }
 
 async function checkDevice(){
@@ -232,3 +234,6 @@ async function checkDevice(){
   if(!adapter&&isLocal(current.model)&&current.model!=='local-cpu')$('localNote').textContent='WebGPU unavailable. This model will offer CPU mode instead.';
 }
 window.addEventListener('pagehide',()=>{running?.abort();releaseLocal();});
+
+window.addEventListener('offline',()=>{if(!isLocal(current.model))$('notice').textContent='You are offline. Saved chats are still available.';});
+window.addEventListener('online',()=>{if($('notice').textContent.startsWith('You are offline'))$('notice').textContent='';refreshStatus();});

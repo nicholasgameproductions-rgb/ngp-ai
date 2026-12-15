@@ -17,7 +17,7 @@ self.onmessage=async ({data})=>{
     }
     if(!generator){
       generator=await library.pipeline('text-generation',MODEL,{
-        device:'wasm',dtype:'q8',revision:'main',
+        device:'wasm',dtype:'q8',revision:'516c8d0',
         progress_callback:p=>{
           if(p.status==='progress'&&Number.isFinite(p.progress)){
             self.postMessage({type:'progress',text:'Downloading CPU model · '+Math.round(p.progress)+'%'});
