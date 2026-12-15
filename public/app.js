@@ -1,5 +1,6 @@
 import {renderMarkdown} from './vendor/format.js';
 import {readSSE} from './stream.js';
+import {isLocal,localModes,generateLocal,releaseLocal} from './local-chat.js';
 const $=id=>document.getElementById(id), read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}, write=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{$('notice').textContent='Browser storage is full; changes may not persist.'}};
 let chats=read('ngp.chats',[]), prefs=read('ngp.prefs',{theme:'system',instructions:''}), current=null, temporary=false, running=null, attachment=null;
 const create=()=>({id:crypto.randomUUID(),title:'New conversation',messages:[],model:prefs.defaultModel||'auto',updated:Date.now()});
@@ -133,7 +134,7 @@ function render(){
   if(atBottom||!running)viewport.scrollTop=viewport.scrollHeight;
 }
 
-function setModel(){current.model=$('model').value;$('modeNote').textContent=current.model==='auto'?'Auto model selection':current.model==='deep'?'GPT-OSS 120B':'GPT-OSS 20B';if(current.messages.length)persist()}
+function setModel(){current.model=$('model').value;if(!isLocal(current.model))releaseLocal();$('localNote').hidden=!isLocal(current.model);$('modeNote').textContent=isLocal(current.model)?localModes[current.model].name:current.model==='auto'?'Auto model selection':current.model==='deep'?'GPT-OSS 120B':'GPT-OSS 20B';if(current.messages.length)persist()}
 function showAttachment(){const box=$('attachment');box.replaceChildren();if(attachment){const b=el('button','Remove '+attachment.name);b.type='button';b.onclick=()=>{attachment=null;showAttachment();$('attach').focus()};box.append(b)}}
 async function generate(){
   if(running)return;
@@ -155,21 +156,27 @@ async function generate(){
     // Keep recent context, but avoid using the free allowance on huge old threads.
     while(messages.reduce((n,m)=>n+m.content.length,0)>64000&&messages.length>1)messages.shift();
     while(messages[0]?.role==='assistant'&&messages.length>1)messages.shift();
-    const response=await fetch('/api/chat',{method:'POST',headers,body:JSON.stringify({model:chat.model,instructions:prefs.instructions,messages}),signal:ctrl.signal});
-    if(!response.ok){
-      const err=await response.json().catch(()=>({}));
-      throw Error(err.error||'Request failed ('+response.status+')');
-    }
-    if(!response.body)throw Error('Empty response stream.');
-    assistant.model=response.headers.get('X-NGP-Model')||'';
-    assistant.economy=response.headers.get('X-NGP-Economy')==='1';
-    await readSSE(response.body,frame=>{
+    const onFrame=frame=>{
       if(frame.error)throw Error(frame.error);
       if(frame.text)assistant.content+=frame.text;
       if(frame.truncated)limited=true;
       if(frame.done)ended=true;
       if(frame.text&&Date.now()-lastPaint>140){render();lastPaint=Date.now()}
-    });
+    };
+    if(isLocal(chat.model)){
+      assistant.model=localModes[chat.model].name;
+      await generateLocal(chat.model,messages,prefs.instructions||'',ctrl.signal,onFrame,message=>{$('notice').textContent=message;});
+    }else{
+      const response=await fetch('/api/chat',{method:'POST',headers,body:JSON.stringify({model:chat.model,instructions:prefs.instructions,messages}),signal:ctrl.signal});
+      if(!response.ok){
+        const err=await response.json().catch(()=>({}));
+        throw Error((err.error||'Request failed ('+response.status+')')+(response.status===429?' Try an on-device model from the model menu; it has no cloud inference quota.':''));
+      }
+      if(!response.body)throw Error('Empty response stream.');
+      assistant.model=response.headers.get('X-NGP-Model')||'';
+      assistant.economy=response.headers.get('X-NGP-Economy')==='1';
+      await readSSE(response.body,onFrame);
+    }
     if(!assistant.content)throw Error('No answer was received. Try again.');
     assistant.incomplete=limited||!ended;
     if(assistant.incomplete)$('notice').textContent=limited?'The model reached its output limit. You can continue below.':'The stream ended without a completion signal. You can continue if needed.';

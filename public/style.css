@@ -200,3 +200,5 @@ footer { width:min(850px,100%); padding:0 30px 12px; }
 
 #settings { align-items:center; gap:10px; }
 #settings .settings-gear { display:block; width:20px; height:20px; flex:0 0 20px; stroke-width:1.7; fill:none; }
+
+.local-note{margin:0 0 8px;padding:0 4px;color:var(--muted);font-size:.78em}

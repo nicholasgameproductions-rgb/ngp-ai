@@ -13,8 +13,16 @@ NGP AI runs on Cloudflare Workers with GPT-OSS models. It is not the ChatGPT ser
 | Auto | Selects a model based on the question. Uses a smaller budget when free capacity is low. |
 | GPT-OSS 20B | Everyday questions, writing and quick coding help. |
 | GPT-OSS 120B | More demanding reasoning, technical work and longer answers. |
+| Qwen 1.5B (on device) | Smaller browser model, no cloud inference quota. |
+| Qwen 3B (on device) | Stronger browser model for devices with more GPU memory. |
 
 Chats support streaming, Markdown, equations, code copying, text attachments, editing, retrying, temporary mode and export. Appearance and accessibility settings are saved in the browser.
+
+## On-device mode
+
+Select a Qwen model in the model menu to generate replies in the browser using [WebLLM](https://webllm.mlc.ai/). A WebGPU-capable browser, enough GPU memory and an initial large model download are required. The download is opt-in. Browser storage may cache model files, but may also evict them. The 1.5B model needs approximately 1.6–1.8 GB GPU memory; the 3B model needs 2.4–2.8 GB, plus browser overhead. Some Chromebooks do not support WebGPU or have insufficient memory.
+
+On-device conversations do not call the NGP AI cloud inference endpoint, so there is no daily cloud inference allowance for this mode. They do not create an unlimited remotely hosted API. Response length, context, hardware, battery and speed remain finite. Smaller browser models are less capable than GPT-OSS 120B. Use the cloud modes for demanding work. No automatic cloud fallback is performed for on-device messages.
 
 ## Hosting and free usage
 
@@ -65,6 +73,6 @@ test/         Backend, routing, storage and renderer tests
 
 ## Data
 
-Chat history and preferences are stored locally. Temporary chats are not saved by the app. All inference messages are sent to Cloudflare for processing. The budget object stores reservation totals and daily hashed visitor identifiers, not prompt text. The access key is kept in session storage when entered. This release does not provide account sync, web search, voice or image generation.
+Chat history and preferences are stored locally. Temporary chats are not saved by the app. Cloud-mode inference messages are sent to Cloudflare for processing; on-device inference messages remain in the browser. Model files are downloaded from WebLLM's configured model hosts. The budget object stores reservation totals and daily hashed visitor identifiers, not prompt text. The access key is kept in session storage when entered. This release does not provide account sync, web search, voice or image generation.
 
 Maintained by Nicholas Game Productions.
