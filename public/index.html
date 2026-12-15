@@ -8,9 +8,9 @@
   <title>NGP AI</title>
   <link rel="icon" href="/mark.svg">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/style.css?v=2.3.0">
+  <link rel="stylesheet" href="/style.css?v=2.3.1">
   <link rel="stylesheet" href="/vendor/katex.min.css">
-  <script type="module" src="/app.js?v=2.3.0"></script>
+  <script type="module" src="/app.js?v=2.3.1"></script>
 </head>
 <body>
 <noscript><p style="padding:1rem">NGP AI needs JavaScript to send messages and display replies. Enable it in your browser to use chat.</p></noscript>
@@ -93,7 +93,7 @@
     <details class="setting-group"><summary>Access, usage & privacy</summary><div class="setting-body"><label class="field" for="access">Access key (if required)<input type="password" id="access" autocomplete="off"></label>
     <section class="usage-panel" aria-labelledby="usageTitle"><h3 id="usageTitle">Free usage</h3><p id="usageStatus" role="status">Checking budget…</p><p id="providerStatus" role="status">Checking integrations…</p><p id="releaseStatus" class="fine">Checking server version…</p><p>Auto uses the larger model for complex work and falls back to smaller cloud models when needed. Estimated reservations are reconciled when the provider reports complete usage. This is not a billing meter.</p></section>
     <p class="fine">NGP AI uses open-weight models on Cloudflare Workers AI, including GPT-OSS and Granite. It is not ChatGPT. Chats are saved in this browser; temporary chats are not saved locally. Cloud model messages are sent to Cloudflare or an explicitly enabled fallback provider. Research sends the current query to Wikipedia, public GitHub, or configured Brave Search. No AI model is downloaded to your device. Cloud inference is subject to free usage limits.</p></div></details>
-    <details class="setting-group"><summary>Private workspace</summary><div class="setting-body"><div class="setting-section"><p id="syncState" role="status">Checking availability…</p><label class="field" for="syncPass">Encryption passphrase<input id="syncPass" type="password" autocomplete="off" minlength="12"></label><p class="fine">At least 12 characters. The passphrase never leaves this browser. Lost passphrases cannot be recovered.</p><button id="syncUpload" type="button" class="subtle" disabled>Save encrypted backup</button><button id="syncRestore" type="button" class="subtle" disabled>Restore encrypted backup</button><button id="adminOpen" type="button" class="subtle" disabled>Workspace status</button></div></div></details>
+    <details class="setting-group"><summary>Private workspace</summary><div class="setting-body"><div class="setting-section"><div class="account-row"><p id="hubAccount" role="status">Checking NGP account…</p><button id="hubLogin" type="button" class="subtle" hidden>Sign in with NGP Hub</button><button id="hubLogout" type="button" class="subtle" hidden>Sign out</button></div><p id="syncState" role="status">Checking availability…</p><label class="field" for="syncPass">Encryption passphrase<input id="syncPass" type="password" autocomplete="off" minlength="12"></label><p class="fine">At least 12 characters. The passphrase never leaves this browser. Lost passphrases cannot be recovered.</p><button id="syncUpload" type="button" class="subtle" disabled>Save encrypted backup</button><button id="syncRestore" type="button" class="subtle" disabled>Restore encrypted backup</button><button id="adminOpen" type="button" class="subtle" disabled>Workspace status</button></div></div></details>
     <details class="setting-group"><summary>Backups</summary><div class="setting-body"><div class="setting-section"><button id="backup" type="button" class="subtle">Download backup</button><button id="importBackup" type="button" class="subtle">Import backup</button><input id="backupFile" type="file" accept=".json" hidden></div></div></details>
     </div>
     <div class="dialogactions"><button id="clear" type="button" class="danger">Delete saved chats</button><button class="primary" value="close">Done</button></div>

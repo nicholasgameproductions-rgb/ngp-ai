@@ -1,6 +1,7 @@
 import {modes,localReply,requestOptions,resetAt} from './routing.js';
 export {UsageBudget} from './budget.js';
 import {meterStream} from './meter.js';
+import {hubEnabled,hubAuth,hubSession,accountBackup} from './hub-auth.js';
 import {validateImage,visionMessages} from './vision.js';
 import {research,sourceContext} from './research.js';
 import {availableProviders,externalFallback,providerHealth} from './providers.js';
@@ -27,26 +28,30 @@ function localStream(text){
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
+  if(url.pathname.startsWith('/api/oauth/ngp/'))return hubAuth(request,env);
   if(!url.pathname.startsWith('/api/'))return env.ASSETS.fetch(request);
   const authorized=!env.ACCESS_TOKEN||request.headers.get('Authorization')==='Bearer '+env.ACCESS_TOKEN;
   if(url.pathname==='/api/status'&&request.method==='GET'){
+    const account=await hubSession(request,env);
     let usage=null;
     if(authorized&&env.BUDGET){
       try{const r=await budget(env).fetch('https://budget.internal/status');if(r.ok)usage=await r.json()}catch{}
     }
-    return json({version:'2.3.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),providerHealth:providerHealth(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',sync:!!env.ACCESS_TOKEN&&!!env.BUDGET&&authorized,reset:resetAt()});
+    return json({version:'2.3.1',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),providerHealth:providerHealth(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',hubEnabled:hubEnabled(request,env),account:account?{username:account.username}:null,admin:!!env.ACCESS_TOKEN&&!!env.BUDGET&&authorized,sync:!!env.BUDGET&&authorized&&(!!account||!!env.ACCESS_TOKEN),syncScope:account?'account':'private',reset:resetAt()});
   }
   if(url.pathname==='/api/sync'||url.pathname==='/api/admin'){
-    if(!env.ACCESS_TOKEN||!authorized)return json({error:'Private workspace access key required.'},401);
+    const account=await hubSession(request,env);
+    if(!authorized||(!env.ACCESS_TOKEN&&(url.pathname==='/api/admin'||!account)))return json({error:'Sign in with NGP Hub or enter the private workspace key.'},401);
     if(request.headers.get('Origin')&&request.headers.get('Origin')!==url.origin)return json({error:'Origin not allowed.'},403);
     if(!env.BUDGET)return json({error:'Storage unavailable.'},503);
+    const backup=account?accountBackup(env,account):budget(env);
     try{
-      if(url.pathname==='/api/admin'){if(request.method!=='GET')return json({error:'Use GET.'},405);const status=await budget(env).fetch('https://budget.internal/status');return json({usage:await status.json(),providers:availableProviders(env),providerHealth:providerHealth(env),version:'2.3.0',documents:typeof env.AI?.toMarkdown==='function'});}
+      if(url.pathname==='/api/admin'){if(request.method!=='GET')return json({error:'Use GET.'},405);const status=await budget(env).fetch('https://budget.internal/status');return json({usage:await status.json(),providers:availableProviders(env),providerHealth:providerHealth(env),version:'2.3.1',documents:typeof env.AI?.toMarkdown==='function'});}
       if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed.'},405);
-      if(request.method==='GET'){const res=await budget(env).fetch('https://budget.internal/sync');return json(await res.json(),res.status);}
+      if(request.method==='GET'){const res=await backup.fetch('https://budget.internal/sync');return json(await res.json(),res.status);}
       const reader=request.body?.getReader();if(!reader)return json({error:'Missing backup.'},400);let bytes=0;const parts=[];
       for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>950000){await reader.cancel();return json({error:'Backup is too large.'},413);}parts.push(value);}
-      const res=await budget(env).fetch('https://budget.internal/sync',{method:'POST',body:new Blob(parts),headers:{'Content-Type':'application/json'}});if(!res.ok&&res.status!==409)return json({error:'Invalid backup.'},res.status);return json(await res.json(),res.status);
+      const res=await backup.fetch('https://budget.internal/sync',{method:'POST',body:new Blob(parts),headers:{'Content-Type':'application/json'}});if(!res.ok&&res.status!==409)return json({error:'Invalid backup.'},res.status);return json(await res.json(),res.status);
     }catch{return json({error:'Workspace storage unavailable.'},503);}
   }
   if(!['/api/chat','/api/document'].includes(url.pathname))return json({error:'Not found.'},404);

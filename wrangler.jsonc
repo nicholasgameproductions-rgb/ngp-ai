@@ -9,6 +9,7 @@
       "/api/*"
     ]
   },
+  "vars": {"NGP_AI_SSO_ENABLED": "1"},
   "ai": {
     "binding": "AI"
   },

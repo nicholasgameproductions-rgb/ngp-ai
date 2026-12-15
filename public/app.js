@@ -281,7 +281,7 @@ async function refreshStatus(initial=false){
     const res=await fetch('/api/status',{headers:key?{Authorization:'Bearer '+key}:{}});
     if(!res.ok)throw Error();
     const s=await res.json();
-    $('releaseStatus').textContent=s.version?'Server v'+s.version:'Server online';$('providerStatus').textContent='Configured providers: '+(s.providers||['Cloudflare']).join(', ')+' · Lookup: '+(s.research||'Unavailable');$('syncState').textContent=s.sync?'Private encrypted sync available.':'Set the workspace access key to enable private sync.';$('syncUpload').disabled=!s.sync;$('syncRestore').disabled=!s.sync;$('adminOpen').disabled=!s.sync;
+    $('releaseStatus').textContent=s.version?'Server v'+s.version:'Server online';$('providerStatus').textContent='Configured providers: '+(s.providers||['Cloudflare']).join(', ')+' · Lookup: '+(s.research||'Unavailable');$('hubAccount').textContent=s.account?'Signed in as @'+s.account.username:s.hubEnabled?'NGP Hub account not linked':'NGP Hub account linking unavailable';$('hubLogin').hidden=!s.hubEnabled||!!s.account;$('hubLogout').hidden=!s.account;$('syncState').textContent=s.sync?(s.syncScope==='account'?'Your account’s encrypted backup is available.':'Private workspace encrypted backup available.'):'Sign in with NGP Hub or enter the private workspace key.';$('syncUpload').disabled=!s.sync;$('syncRestore').disabled=!s.sync;$('adminOpen').disabled=!(s.admin??s.sync);
     $('usageStatus').textContent=s.usage
       ?Math.max(0,Math.round(100*(1-s.usage.reserved/s.usage.limit)))+'% of estimated workspace budget remaining. Resets daily at '+new Date(s.usage.reset).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' local time.'
       :s.locked?'Enter your access key to view the budget.':'Usage estimate unavailable.';
@@ -417,3 +417,8 @@ function renderCommands(){
 function openPalette(){if(running||document.querySelector('dialog[open]'))return;$('commandSearch').value='';renderCommands();$('palette').showModal();$('commandSearch').focus();}
 $('paletteOpen').onclick=openPalette;$('commandSearch').oninput=renderCommands;$('commandSearch').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('commandResults').querySelector('button')?.click();}};
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();}});
+
+$('hubLogin').onclick=()=>{if(running)return;if($('prompt').value&&!confirm('Sign in now? The current unsent draft will not be preserved.'))return;location.assign('/api/oauth/ngp/start');};
+$('hubLogout').onclick=async()=>{try{const response=await fetch('/api/oauth/ngp/logout',{method:'POST'});if(!response.ok)throw Error('Could not sign out.');cache.clear();await refreshStatus();}catch(e){$('hubAccount').textContent=e.message;}};
+const hubResult=new URL(location.href).searchParams.get('ngp');
+if(hubResult){const clean=new URL(location.href);clean.searchParams.delete('ngp');window.history.replaceState(null,'',clean.href);$('notice').textContent=hubResult==='linked'?'NGP Hub account linked. Open Settings to manage your encrypted backup.':'NGP Hub sign-in was not completed. Try again from Settings.';}
