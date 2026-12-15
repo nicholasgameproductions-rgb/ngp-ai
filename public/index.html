@@ -8,9 +8,9 @@
   <title>NGP AI</title>
   <link rel="icon" href="/mark.svg">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=2.2.0">
   <link rel="stylesheet" href="/vendor/katex.min.css">
-  <script type="module" src="/app.js?v=2.1.1"></script>
+  <script type="module" src="/app.js?v=2.2.0"></script>
 </head>
 <body>
 <noscript><p style="padding:1rem">NGP AI needs JavaScript to send messages and display replies. Enable it in your browser to use chat.</p></noscript>
@@ -25,10 +25,7 @@
     <button id="newChat" class="new" aria-keyshortcuts="Control+Shift+O Meta+Shift+O">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> New chat
     </button>
-    <label class="search" for="search">Search chats
-      <input id="search" type="search" placeholder="Search by title or message" autocomplete="off">
-    </label>
-    <label class="search">Folder<select id="folderFilter"><option value="">All chats</option><option value="__pinned">Pinned</option></select></label>
+    <div class="search-tools"><label class="search" for="search"><span class="sr-only">Search chats</span><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="search" type="search" placeholder="Search chats" autocomplete="off"></label><label class="folder-label"><span class="sr-only">Filter by folder</span><select id="folderFilter"><option value="">All chats</option><option value="__pinned">Pinned</option></select></label></div>
     <nav aria-labelledby="historyHeading">
       <h2 id="historyHeading" class="section">Recent chats</h2>
       <ul id="history"></ul>
@@ -45,16 +42,16 @@
       <span id="headerTitle" class="header-title" aria-hidden="true">New chat</span>
       <div class="model-field"><label for="model" class="sr-only">Model</label><select id="model" title="Choose model"><optgroup label="Cloud AI"><option value="auto">Auto</option><option value="economy">Granite · Economy</option><option value="fast">GPT-OSS 20B · Fast</option><option value="deep">GPT-OSS 120B · Advanced</option><option value="balanced">Gemma 4 · Balanced</option><option value="code">GLM 4.7 · Coding</option></optgroup></select></div>
       <div class="spacer"></div>
-      <button id="export" class="subtle" disabled>Export</button>
-      <button id="temp" class="subtle toggle" aria-pressed="false" title="Start a chat that is not saved locally">Temporary chat</button>
+      <button id="export" class="subtle icon-only" aria-label="Export conversation" title="Export conversation" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></button>
+      <button id="temp" class="subtle toggle" aria-pressed="false" title="Start a chat that is not saved locally">Temporary</button>
     </header>
     <p id="temporaryNote" class="temporary-note" hidden>Temporary chat: this conversation will not be saved on this device.</p>
     <section id="scroll" aria-label="Conversation" tabindex="0">
       <h1 id="chatTitle" class="sr-only">New chat</h1>
       <div id="empty">
-        <img src="/mark.svg" alt="" width="42" height="42">
-        <h2>New conversation</h2>
-        <p>Choose a model above, then type a message or attach a file.</p>
+        <img src="/mark.svg" alt="" width="36" height="36">
+        <h2>What are we working on?</h2>
+        <p>Ask anything, or start with an idea below.</p>
         <div class="suggestions" aria-label="Example prompts">
           <button data-prompt="I have a bug. Help me find the cause.">Debug a bug</button>
           <button data-prompt="Explain a concept with an example.">Learn a concept</button>
@@ -70,14 +67,14 @@
       <form id="composer" aria-label="Send a message">
         <div id="attachment"></div>
         <label for="prompt" class="sr-only">Message</label>
-        <textarea id="prompt" rows="2" maxlength="24000" placeholder="Message NGP AI" aria-describedby="keyboardHint"></textarea>
+        <textarea id="prompt" rows="1" maxlength="24000" placeholder="Message NGP AI" aria-describedby="keyboardHint"></textarea>
         <div class="composebar">
-          <button id="attach" type="button" class="subtle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2"/></svg> Attach file</button>
+          <button id="attach" type="button" class="subtle icon-only" aria-label="Attach file" title="Attach file"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2"/></svg></button>
           <input type="file" id="file" hidden accept=".txt,.md,.csv,.json,.js,.ts,.py,.html,.css,.log,.xml,.yaml,.yml,.pdf,.docx,.xlsx,.pptx,.odt,.ods">
           <label class="research-toggle"><input id="researchToggle" type="checkbox"> Research</label><label class="research-toggle"><input id="jsonMode" type="checkbox"> JSON</label><span id="modeNote" class="sr-only">GPT-OSS 20B</span>
           <span class="spacer"></span>
-          <button id="send" type="submit" class="primary">Send <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
-          <button id="stop" type="button" class="primary" hidden>Stop</button>
+          <button id="send" type="submit" class="primary icon-only" aria-label="Send message" title="Send message"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+          <button id="stop" type="button" class="primary icon-only" aria-label="Stop response" title="Stop response" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" stroke="none"/></svg></button>
         </div>
       </form>
       <div class="footerline"><span id="keyboardHint">Enter to send · Shift+Enter for a new line</span><span>NGP AI can make mistakes.</span></div>
@@ -87,15 +84,17 @@
 <dialog id="prefs" aria-labelledby="settingsTitle">
   <form method="dialog">
     <div class="dialoghead"><h2 id="settingsTitle">Settings</h2><button value="close" class="subtle" aria-label="Close settings">Close</button></div>
-    <label class="field" for="theme">Appearance<select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Use device setting</option></select></label>
-    <fieldset><legend>Accessibility</legend><label class="check"><input id="largeText" type="checkbox"> Larger text</label><label class="check"><input id="contrast" type="checkbox"> Higher contrast</label></fieldset>
-    <label class="field" for="instructions">Custom instructions<textarea id="instructions" placeholder="Preferences for AI responses" maxlength="1200"></textarea></label>
-    <label class="field" for="memory">Saved memory<textarea id="memory" maxlength="2400" placeholder="Facts and preferences to remember"></textarea></label><p class="fine">Memory is editable, saved in this browser and sent with non-temporary requests.</p><fieldset><legend>Responses</legend><label class="check"><input id="autoContinue" type="checkbox" checked> Continue long answers automatically (up to 3 calls)</label><label class="check"><input id="privateCache" type="checkbox"> Reuse identical answers in this browser session</label><label class="check"><input id="external" type="checkbox"> Allow configured external providers to process this chat if Cloudflare fails</label></fieldset>
-    <label class="field" for="access">Access key (if required)<input type="password" id="access" autocomplete="off"></label>
+    <div class="settings-body">
+    <details class="setting-group" open><summary>Appearance & accessibility</summary><div class="setting-body"><label class="field" for="theme">Appearance<select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Use device setting</option></select></label>
+    <fieldset><legend>Accessibility</legend><label class="check"><input id="largeText" type="checkbox"> Larger text</label><label class="check"><input id="contrast" type="checkbox"> Higher contrast</label></fieldset></div></details>
+    <details class="setting-group"><summary>Memory & responses</summary><div class="setting-body"><label class="field" for="instructions">Custom instructions<textarea id="instructions" placeholder="Preferences for AI responses" maxlength="1200"></textarea></label>
+    <label class="field" for="memory">Saved memory<textarea id="memory" maxlength="2400" placeholder="Facts and preferences to remember"></textarea></label><p class="fine">Memory is editable, saved in this browser and sent with non-temporary requests.</p><fieldset><legend>Responses</legend><label class="check"><input id="autoContinue" type="checkbox" checked> Continue long answers automatically (up to 3 calls)</label><label class="check"><input id="privateCache" type="checkbox"> Reuse identical answers in this browser session</label><label class="check"><input id="external" type="checkbox"> Allow configured external providers to process this chat if Cloudflare fails</label></fieldset></div></details>
+    <details class="setting-group"><summary>Access, usage & privacy</summary><div class="setting-body"><label class="field" for="access">Access key (if required)<input type="password" id="access" autocomplete="off"></label>
     <section class="usage-panel" aria-labelledby="usageTitle"><h3 id="usageTitle">Free usage</h3><p id="usageStatus" role="status">Checking budget…</p><p id="providerStatus" role="status">Checking integrations…</p><p id="releaseStatus" class="fine">Checking server version…</p><p>Auto uses the larger model for complex work and falls back to smaller cloud models when needed. Estimated reservations are reconciled when the provider reports complete usage. This is not a billing meter.</p></section>
-    <p class="fine">NGP AI uses open-weight models on Cloudflare Workers AI, including GPT-OSS and Granite. It is not ChatGPT. Chats are saved in this browser; temporary chats are not saved locally. Cloud model messages are sent to Cloudflare or an explicitly enabled fallback provider. Research sends the current query to Wikipedia, public GitHub, or configured Brave Search. No AI model is downloaded to your device. Cloud inference is subject to free usage limits.</p>
-    <fieldset><legend>Private workspace</legend><p id="syncState" role="status">Checking availability…</p><label class="field" for="syncPass">Encryption passphrase<input id="syncPass" type="password" autocomplete="off" minlength="12"></label><p class="fine">At least 12 characters. The passphrase never leaves this browser. Lost passphrases cannot be recovered.</p><button id="syncUpload" type="button" class="subtle" disabled>Save encrypted backup</button><button id="syncRestore" type="button" class="subtle" disabled>Restore encrypted backup</button><button id="adminOpen" type="button" class="subtle" disabled>Workspace status</button></fieldset>
-    <fieldset><legend>Backup and transfer</legend><button id="backup" type="button" class="subtle">Download backup</button><button id="importBackup" type="button" class="subtle">Import backup</button><input id="backupFile" type="file" accept=".json" hidden></fieldset>
+    <p class="fine">NGP AI uses open-weight models on Cloudflare Workers AI, including GPT-OSS and Granite. It is not ChatGPT. Chats are saved in this browser; temporary chats are not saved locally. Cloud model messages are sent to Cloudflare or an explicitly enabled fallback provider. Research sends the current query to Wikipedia, public GitHub, or configured Brave Search. No AI model is downloaded to your device. Cloud inference is subject to free usage limits.</p></div></details>
+    <details class="setting-group"><summary>Private workspace</summary><div class="setting-body"><div class="setting-section"><p id="syncState" role="status">Checking availability…</p><label class="field" for="syncPass">Encryption passphrase<input id="syncPass" type="password" autocomplete="off" minlength="12"></label><p class="fine">At least 12 characters. The passphrase never leaves this browser. Lost passphrases cannot be recovered.</p><button id="syncUpload" type="button" class="subtle" disabled>Save encrypted backup</button><button id="syncRestore" type="button" class="subtle" disabled>Restore encrypted backup</button><button id="adminOpen" type="button" class="subtle" disabled>Workspace status</button></div></div></details>
+    <details class="setting-group"><summary>Backups</summary><div class="setting-body"><div class="setting-section"><button id="backup" type="button" class="subtle">Download backup</button><button id="importBackup" type="button" class="subtle">Import backup</button><input id="backupFile" type="file" accept=".json" hidden></div></div></details>
+    </div>
     <div class="dialogactions"><button id="clear" type="button" class="danger">Delete saved chats</button><button class="primary" value="close">Done</button></div>
   </form>
 </dialog>

@@ -53,7 +53,7 @@ function history(){
       $('renameChat').onclick=()=>{
         const n=$('chatName').value.trim();
         if(!n){$('chatName').focus();return}
-        c.title=n.slice(0,90);c.folder=$('chatFolder').value.trim().slice(0,60);c.pinned=$('pinChat').checked;write('ngp.chats',chats);$('chatOptions').close();if(c.id===current.id)render();history();announce('Chat renamed.');
+        c.title=n.slice(0,90);c.folder=$('chatFolder').value.trim().slice(0,60);c.pinned=$('pinChat').checked;write('ngp.chats',chats);$('chatOptions').close();if(c.id===current.id){renderedCount=-1;render();}history();announce('Chat updated.');
       };
       $('deleteChat').onclick=()=>{
         if(!confirm('Delete "'+c.title+'"?'))return;
@@ -67,7 +67,7 @@ function history(){
   }
 }
 
-function switchChat(){ $('model').value=normalizeModel(current.model);if(!$('model').value)$('model').value='auto';renderedCount=-1;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary chat':'Temporary chat';$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value='';attachment=null;showAttachment();render();history();setModel();if(mobile.matches)setSidebar(false);$('prompt').focus() }
+function switchChat(){ $('model').value=normalizeModel(current.model);if(!$('model').value)$('model').value='auto';renderedCount=-1;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary':'Temporary';$('temp').setAttribute('aria-label',temporary?'Exit temporary chat':'Start temporary chat');$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value='';attachment=null;showAttachment();render();history();setModel();if(mobile.matches)setSidebar(false);$('prompt').focus() }
 function newChat(temp=false){if(running)return;temporary=temp;current=create();switchChat()}
 function markdown(parent,source){
   // Model HTML is disabled by the Markdown parser; KaTeX is rendered with trust off.
@@ -123,19 +123,19 @@ function render(){
     if(!running){
       const actions=el('div',undefined,'actions');
       if(m.role==='assistant'&&m.content){
-        const copy=el('button','Copy response');
+        const copy=el('button','Copy');copy.title='Copy response';copy.setAttribute('aria-label','Copy response');
         copy.onclick=async()=>{try{await navigator.clipboard.writeText(m.content);announce('Response copied.');copy.textContent='Copied'}catch{$('notice').textContent='Clipboard unavailable.'}};
         actions.append(copy);
-        const branch=el('button','Branch chat');branch.onclick=()=>{if(temporary){$('notice').textContent='Temporary chats cannot be branched into saved chats.';return;}const fork={...create(),title:current.title+' (branch)',messages:structuredClone(current.messages.slice(0,i+1)),model:current.model,folder:current.folder||''};current=fork;switchChat();persist();};actions.append(branch);
-        const work=el('button','Open workspace');work.onclick=()=>openWorkspace(m.content);actions.append(work);
+        const extras=el('details',undefined,'message-menu');const summary=el('summary','More');summary.setAttribute('aria-label','More response actions');extras.append(summary);const extraActions=el('div',undefined,'message-menu-items');extras.append(extraActions);const branch=el('button','Branch chat');branch.onclick=()=>{if(temporary){$('notice').textContent='Temporary chats cannot be branched into saved chats.';return;}const fork={...create(),title:current.title+' (branch)',messages:structuredClone(current.messages.slice(0,i+1)),model:current.model,folder:current.folder||''};current=fork;switchChat();persist();};extraActions.append(branch);
+        const work=el('button','Open workspace');work.onclick=()=>openWorkspace(m.content);extraActions.append(work);actions.append(extras);
         if(m.json){const save=el('button','Download JSON');save.onclick=()=>downloadFile('ngp-result.json',m.content,'application/json');actions.append(save);}
         if(i===current.messages.length-1){
-          const verify=el('button','Check answer');verify.onclick=()=>{current.messages.push({role:'user',content:'Independently check your previous answer. Correct mistakes and identify uncertainty.',verify:true});persist();generate();};actions.append(verify);
-          const regen=el('button','Retry response');
+          const verify=el('button','Check answer');verify.onclick=()=>{current.messages.push({role:'user',content:'Independently check your previous answer. Correct mistakes and identify uncertainty.',verify:true});persist();generate();};extraActions.append(verify);
+          const regen=el('button','Retry');regen.title='Retry response';regen.setAttribute('aria-label','Retry response');
           regen.onclick=()=>{current.messages.pop();generate()};actions.append(regen);if(m.incomplete){const next=el('button','Continue response');next.onclick=()=>{current.messages.push({role:'user',content:'Continue from where you left off, without repeating the previous answer.'});persist();generate()};actions.append(next)}
         }
       }else if(m.role==='user'){
-        const edit=el('button','Edit message');
+        const edit=el('button','Edit');edit.setAttribute('aria-label','Edit message');
         edit.onclick=()=>{
           if(i<current.messages.length-1&&!confirm('Editing this message will remove the replies after it. Continue?'))return;
           $('prompt').value=m.content;current.messages=current.messages.slice(0,i);

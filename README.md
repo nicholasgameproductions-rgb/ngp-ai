@@ -53,3 +53,7 @@ Private workspace status and encrypted cross-device backup are available when AC
 ### Maintenance
 
 The installable shell caches only public application assets for offline reopening. It does not cache API responses, credentials or conversation content; inference needs a network. Dependabot proposes dependency updates, and a separate weekly audit checks production dependencies. Existing Cloudflare Git builds should run `npm test` before deploying. An actual automatic Cloudflare rollback is not configured by the repository; use the dashboard's deployment history to restore a known-good release if needed. Provider status shows configuration and short-lived cooldowns, not verified upstream uptime.
+
+### Interface
+
+The compact 2.2 layout keeps the chat readable while reducing sidebar width, header height and composer padding. Settings are grouped in native disclosure sections; secondary response actions are under More. Touch targets, large text, keyboard focus and high-contrast mode remain supported. No inference or storage changes are required.

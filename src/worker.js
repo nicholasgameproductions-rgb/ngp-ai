@@ -33,14 +33,14 @@ export default {async fetch(request,env){
     if(authorized&&env.BUDGET){
       try{const r=await budget(env).fetch('https://budget.internal/status');if(r.ok)usage=await r.json()}catch{}
     }
-    return json({version:'2.1.1',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),providerHealth:providerHealth(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',sync:!!env.ACCESS_TOKEN&&!!env.BUDGET&&authorized,reset:resetAt()});
+    return json({version:'2.2.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),providerHealth:providerHealth(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',sync:!!env.ACCESS_TOKEN&&!!env.BUDGET&&authorized,reset:resetAt()});
   }
   if(url.pathname==='/api/sync'||url.pathname==='/api/admin'){
     if(!env.ACCESS_TOKEN||!authorized)return json({error:'Private workspace access key required.'},401);
     if(request.headers.get('Origin')&&request.headers.get('Origin')!==url.origin)return json({error:'Origin not allowed.'},403);
     if(!env.BUDGET)return json({error:'Storage unavailable.'},503);
     try{
-      if(url.pathname==='/api/admin'){if(request.method!=='GET')return json({error:'Use GET.'},405);const status=await budget(env).fetch('https://budget.internal/status');return json({usage:await status.json(),providers:availableProviders(env),providerHealth:providerHealth(env),version:'2.1.1',documents:typeof env.AI?.toMarkdown==='function'});}
+      if(url.pathname==='/api/admin'){if(request.method!=='GET')return json({error:'Use GET.'},405);const status=await budget(env).fetch('https://budget.internal/status');return json({usage:await status.json(),providers:availableProviders(env),providerHealth:providerHealth(env),version:'2.2.0',documents:typeof env.AI?.toMarkdown==='function'});}
       if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed.'},405);
       if(request.method==='GET'){const res=await budget(env).fetch('https://budget.internal/sync');return json(await res.json(),res.status);}
       const reader=request.body?.getReader();if(!reader)return json({error:'Missing backup.'},400);let bytes=0;const parts=[];
