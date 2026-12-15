@@ -7,6 +7,20 @@ export class UsageBudget {
   async fetch(request){
     const now=Date.now(),day=new Date(now).toISOString().slice(0,10),reset=resetAt(now);
     const path=new URL(request.url).pathname;
+    if(path==='/hub-session'&&request.method==='POST'){
+      let data;try{data=await request.json();}catch{return new Response(null,{status:400});}
+      if(!/^[a-f0-9]{64}$/.test(data?.key||'')||!['get','put','delete'].includes(data?.action))return new Response(null,{status:400});
+      if(data.action==='put'&&(!/^[a-f0-9]{64}$/.test(data.subject||'')||!/^[a-z0-9][a-z0-9_-]{2,23}$/.test(data.username||'')))return new Response(null,{status:400});
+      const result=await this.state.storage.transaction(async txn=>{
+        const sessions=await txn.get('hubSessions')||{};
+        if(data.action==='get'){const item=sessions[data.key];return item&&item.expires>now?{subject:item.subject,username:item.username}:null;}
+        for(const [key,item] of Object.entries(sessions))if(item.expires<=now)delete sessions[key];
+        if(data.action==='delete')delete sessions[data.key];
+        else{if(Object.keys(sessions).length>=256)return false;sessions[data.key]={subject:data.subject,username:data.username,expires:now+28800000};}
+        await txn.put('hubSessions',sessions);return true;
+      });
+      return Response.json(result||{},{status:result?200:data.action==='put'?429:404});
+    }
     if(path==='/sync'&&request.method==='GET'){return Response.json(await this.state.storage.get('encryptedBackup')||{revision:0});}
     if(path==='/sync'&&request.method==='POST'){
       let data;try{data=await request.json();}catch{return new Response(null,{status:400});}
