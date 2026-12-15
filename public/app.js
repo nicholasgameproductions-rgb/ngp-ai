@@ -106,7 +106,7 @@ function render(){
     if(m.role==='assistant'){if(running&&i===current.messages.length-1){content.textContent=m.content||'Writing a response…';content.style.whiteSpace='pre-wrap';}else markdown(content,m.content||'Writing a response…');}
     else content.textContent=m.display||m.content;
     row.append(content);
-    if(m.economy&&!running)row.append(el('p','Auto selected the economy model to conserve free usage.','response-note'));
+    if(m.economy&&!running)row.append(el('p','Auto selected a lower-cost model to conserve free usage.','response-note'));
     if(m.incomplete&&!running)row.append(el('p','Response may be incomplete.','response-note'));
     if(!running){
       const actions=el('div',undefined,'actions');
