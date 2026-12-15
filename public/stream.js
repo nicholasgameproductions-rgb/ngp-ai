@@ -2,6 +2,7 @@
 export function parseFrame(data) {
   if(data==='[DONE]')return {done:true};
   let obj;try{obj=JSON.parse(data)}catch{return {}}
+  if(Array.isArray(obj.ngp_sources))return {sources:obj.ngp_sources,research:obj.ngp_research};
   if(obj.error)return {error:typeof obj.error==='string'?obj.error:obj.error.message||'Inference failed.'};
   if(obj.type==='error'||obj.type==='response.failed')return {error:obj.message||obj.response?.error?.message||'Inference failed.'};
   const choice=obj.choices?.[0];
