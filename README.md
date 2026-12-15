@@ -1,8 +1,8 @@
 # NGP AI
 
-[Open NGP AI](https://ai.nicholasgp.lol) · [Nicholas Game Productions](https://nicholasgp.lol)
+[Open NGP AI](https://ai.nicholasgp.lol/) · [NGP Hub](https://nicholasgp.lol/)
 
-A lightweight chat workspace running on Cloudflare Workers. No local model downloads, dedicated machine or GPU needed.
+A browser-based AI chat workspace from Nicholas Game Productions. Inference runs on Cloudflare rather than your device, so no local GPU or model download is required.
 
 ## Models
 
@@ -15,11 +15,11 @@ A lightweight chat workspace running on Cloudflare Workers. No local model downl
 
 Streaming responses, Markdown, equations, code copy, file attachments, editable chats, search, export, accessibility settings and temporary chats. Older local-model preferences migrate to Auto.
 
-## Hosting
+## Hosting and inference limits
 
 Workers AI has a finite daily free allocation shared across an account. NGP AI reserves a conservative app budget in a SQLite Durable Object and resets it each UTC day. Auto prefers GPT-OSS 120B for hard work, GPT-OSS 20B for ordinary work, and uses a cheaper model only if the preferred plan does not fit. Arithmetic-only prompts use a bounded server-side calculator without model inference. Reservations reconcile against final provider-reported usage when available; otherwise the conservative charge remains. There is no paid fallback. Free inference can pause when the allowance runs out; existing browser chat history remains available. Keep the account on Workers Free. This is not an unlimited inference service.
 
-## Development and deployment
+## Development & deployment
 
 ```sh
 npm install
@@ -38,7 +38,7 @@ Saved chats and preferences stay in browser storage. Cloud inference sends relev
 
 [Cloudflare pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 
-Maintained by Nicholas Game Productions.
+— Nicholas Game Productions
 
 ## Version 2 workspace
 
