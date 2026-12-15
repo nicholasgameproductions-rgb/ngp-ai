@@ -1,35 +1,68 @@
-const models = { fast: '@cf/openai/gpt-oss-20b', deep: '@cf/openai/gpt-oss-120b' };
-const base = 'You are NGP AI, the independent AI assistant provided by Nicholas Game Productions, powered by an OpenAI open-weight GPT-OSS model hosted on Cloudflare. Your product identity is NGP AI, not ChatGPT. When asked who or what you are, state this accurately and distinguish the underlying model from the product. Reply in the language the user uses; default to natural English for short slang or ambiguous greetings such as wsp, yo, or hi. Prefer concise, direct replies for simple questions; expand when requested. Use standard Markdown for headings, lists, tables and fenced code, and LaTeX with \\( ... \\) or \\[ ... \\] for math. Finish the answer within the output budget. Do not invent access to browsing, tools, files, or personal information.';
-const buckets = new Map();
-const json = (body, status = 200) => Response.json(body, {status, headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-export default { async fetch(request, env) {
-  const url = new URL(request.url);
-  if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-  if (url.pathname === '/api/status' && request.method === 'GET') return json({ready:!!env.AI, locked:!!env.ACCESS_TOKEN, models:Object.keys(models)});
-  if (url.pathname !== '/api/chat') return json({error:'Not found.'},404);
-  if (request.method !== 'POST') return json({error:'Use POST.'},405);
-  if (request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return json({error:'Origin not allowed.'},403);
-  if (env.ACCESS_TOKEN && request.headers.get('Authorization') !== 'Bearer '+env.ACCESS_TOKEN) return json({error:'Enter the correct access key in Settings.'},401);
-  const ip = request.headers.get('CF-Connecting-IP') || 'local';
-  const now = Date.now();
-  if (buckets.size > 10000) buckets.clear();
-  let b = buckets.get(ip); if (!b || b.until < now) b={count:0,until:now+60000};
-  if (++b.count > 8) return json({error:'Too many requests. Try again in a minute.'},429);
-  buckets.set(ip,b);
+import {models,modes,localReply,planRequest,resetAt} from './routing.js';
+export {UsageBudget} from './budget.js';
+
+const base=String.raw`You are NGP AI, an independent assistant by Nicholas Game Productions. You use OpenAI's open-weight GPT-OSS models on Cloudflare; you are not ChatGPT. State your product identity and underlying model accurately. Match the user's language; short greetings like wsp, yo, and hi default to English. Answer simple questions directly. For hard problems, reason carefully, check calculations and assumptions, and explain relevant steps. Ask only useful clarifying questions. Do not claim access to web search, tools, or private information that is unavailable. Use normal Markdown for headings, lists, tables and fenced code; use \( ... \) or \[ ... \] for math. Prioritize finishing the answer within the available output budget.`;
+const buckets=new Map();
+const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+const sseHeaders=(model,mode)=>({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-NGP-Model':model,'X-NGP-Mode':mode});
+const budget=env=>env.BUDGET.get(env.BUDGET.idFromName('ngp-ai-daily'));
+async function visitorKey(ip){
+  const day=new Date().toISOString().slice(0,10);
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(day+'|'+ip));
+  return Array.from(new Uint8Array(digest).slice(0,16),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function localStream(text){
+  const body='data: '+JSON.stringify({response:text})+'\n\ndata: [DONE]\n\n';
+  return new Response(body,{headers:sseHeaders('Local response','local')});
+}
+export default {async fetch(request,env){
+  const url=new URL(request.url);
+  if(!url.pathname.startsWith('/api/'))return env.ASSETS.fetch(request);
+  const authorized=!env.ACCESS_TOKEN||request.headers.get('Authorization')==='Bearer '+env.ACCESS_TOKEN;
+  if(url.pathname==='/api/status'&&request.method==='GET'){
+    let usage=null;
+    if(authorized&&env.BUDGET){
+      try{const r=await budget(env).fetch('https://budget.internal/status');if(r.ok)usage=await r.json()}catch{}
+    }
+    return json({ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,reset:resetAt()});
+  }
+  if(url.pathname!=='/api/chat')return json({error:'Not found.'},404);
+  if(request.method!=='POST')return json({error:'Use POST.'},405);
+  if(request.headers.get('Origin')&&request.headers.get('Origin')!==url.origin)return json({error:'Origin not allowed.'},403);
+  if(!authorized)return json({error:'Enter the correct access key in Settings.'},401);
+  const ip=request.headers.get('CF-Connecting-IP')||'local',now=Date.now();
+  if(buckets.size>10000)buckets.clear();
+  let bucket=buckets.get(ip);
+  if(!bucket||bucket.until<now)bucket={count:0,until:now+60000};
+  if(++bucket.count>8)return json({error:'Too many requests. Try again in a minute.'},429);
+  buckets.set(ip,bucket);
   let body;
-  try { if (Number(request.headers.get('Content-Length')) > 180000) throw Error(); const raw=await request.text(); if(raw.length>180000) throw Error(); body=JSON.parse(raw); } catch { return json({error:'Invalid or oversized request.'},400); }
-  if (!Array.isArray(body?.messages) || !body.messages.length || body.messages.length > 40 || !Object.hasOwn(models,body.model)) return json({error:'Invalid chat or model.'},400);
-  if (body.messages.some(m=>!m || !['user','assistant'].includes(m.role)||typeof m.content!=='string'||m.content.length>24000)) return json({error:'Invalid message or attachment too large.'},400);
-  if(body.messages.at(-1).role!=='user') return json({error:'Last message must be from the user.'},400);
-  if (!env.AI) return json({error:'AI binding is not configured.'},503);
-  const instructions = typeof body.instructions==='string' ? body.instructions.slice(0,1200) : '';
-  try {
-    const stream = await env.AI.run(models[body.model], {messages:[{role:'system',content:base+' Underlying model: '+(body.model==='deep'?'GPT-OSS 120B':'GPT-OSS 20B')+(instructions?'\nUser preferences: '+instructions:'')},...body.messages.map(({role,content})=>({role,content}))], max_tokens:body.model==='deep'?6144:4096, temperature:0.5, stream:true});
-    if (!(stream instanceof ReadableStream)) return json({error:'Unexpected inference response.'},502);
-    return new Response(stream,{headers:{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-  } catch(e) {
+  try{
+    if(Number(request.headers.get('Content-Length'))>180000)throw Error();
+    const raw=await request.text();if(raw.length>180000)throw Error();body=JSON.parse(raw);
+  }catch{return json({error:'Invalid or oversized request.'},400);}
+  if(!Array.isArray(body?.messages)||!body.messages.length||body.messages.length>40||!modes.includes(body.model))return json({error:'Invalid chat or model.'},400);
+  if(body.messages.some(m=>!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string'||m.content.length>24000))return json({error:'Invalid message or attachment too large.'},400);
+  if(body.messages.at(-1).role!=='user')return json({error:'Last message must be from the user.'},400);
+  const instructions=typeof body.instructions==='string'?body.instructions.slice(0,1200):'';
+  const local=localReply(body.messages,instructions);
+  if(local)return localStream(local);
+  if(!env.AI||!env.BUDGET)return json({error:'AI or daily budget binding is not configured.'},503);
+  const plan=planRequest(body.model,body.messages,instructions);
+  try{
+    const reservation=await budget(env).fetch('https://budget.internal/reserve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:plan.reserved,visitor:await visitorKey(ip),privateWorkspace:!!env.ACCESS_TOKEN})});
+    if(!reservation.ok)throw Error('Budget service unavailable');
+    const result=await reservation.json();
+    if(!result.ok)return json({error:result.scope==='visitor'?'Your daily free-use allowance has been reached. It resets at 00:00 UTC.':'The workspace daily free-use budget is full. Try again after 00:00 UTC.',reset:result.reset},429);
+  }catch{return json({error:'Usage protection is temporarily unavailable. No inference was started.'},503);}
+  try{
+    const messages=[{role:'system',content:base+'\nUnderlying model: '+plan.model.name+(instructions?'\nUser preferences: '+instructions:'')},...plan.context.map(({role,content})=>({role,content}))];
+    const stream=await env.AI.run(plan.model.id,{messages,max_tokens:plan.maxTokens,temperature:0.5,stream:true});
+    if(!(stream instanceof ReadableStream))return json({error:'Unexpected inference response.'},502);
+    return new Response(stream,{headers:sseHeaders(plan.model.name,plan.selected)});
+  }catch(e){
     const msg=String(e?.message||'');
-    if (/quota|neurons|limit|429|allocation/i.test(msg)) return json({error:'Free AI capacity reached. Try again after the quota resets or later.'},429);
-    return json({error:'Inference is temporarily unavailable. Try again or choose another model.'},502);
+    if(/quota|neurons|limit|429|allocation/i.test(msg))return json({error:'Free AI capacity reached. Try again later or after 00:00 UTC.',reset:resetAt()},429);
+    return json({error:'Inference is temporarily unavailable. Try again later.'},502);
   }
 }};

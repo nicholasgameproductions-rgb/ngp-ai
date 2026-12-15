@@ -195,3 +195,5 @@ footer { width:min(850px,100%); padding:0 30px 12px; }
   #export,#temp { padding:5px 8px; font-size:.78em; }
   .footerline { font-size:.7em; }
 }
+
+.model-caption { color:var(--muted); font-weight:400; margin-left:10px; font-size:.92em; } .usage-panel { border-top:1px solid var(--line); padding-top:10px; margin-top:18px; font-size:.85em; } .usage-panel h3 { font-size:1em; margin:0 0 6px; } .usage-panel p { margin:6px 0; color:var(--muted); }

@@ -17,5 +17,21 @@
   },
   "build": {
     "command": "npm run build"
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BUDGET",
+        "class_name": "UsageBudget"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-budget",
+      "new_sqlite_classes": [
+        "UsageBudget"
+      ]
+    }
+  ]
 }
