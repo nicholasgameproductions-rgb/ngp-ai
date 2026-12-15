@@ -1,4 +1,4 @@
-import {models,modes,localReply,planRequest,resetAt} from './routing.js';
+import {modes,localReply,requestOptions,resetAt} from './routing.js';
 export {UsageBudget} from './budget.js';
 
 const base=String.raw`You are NGP AI, an independent assistant by Nicholas Game Productions. You use OpenAI's open-weight GPT-OSS models on Cloudflare; you are not ChatGPT. State your product identity and underlying model accurately. Match the user's language; short greetings like wsp, yo, and hi default to English. Answer simple questions directly. For hard problems, reason carefully, check calculations and assumptions, and explain relevant steps. Ask only useful clarifying questions. Do not claim access to web search, tools, or private information that is unavailable. Use normal Markdown for headings, lists, tables and fenced code; use \( ... \) or \[ ... \] for math. Prioritize finishing the answer within the available output budget.`;
@@ -48,18 +48,22 @@ export default {async fetch(request,env){
   const local=localReply(body.messages,instructions);
   if(local)return localStream(local);
   if(!env.AI||!env.BUDGET)return json({error:'AI or daily budget binding is not configured.'},503);
-  const plan=planRequest(body.model,body.messages,instructions);
+  const options=requestOptions(body.model,body.messages,instructions);
+  let plan=options[0],economy=false;
   try{
-    const reservation=await budget(env).fetch('https://budget.internal/reserve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:plan.reserved,visitor:await visitorKey(ip),privateWorkspace:!!env.ACCESS_TOKEN})});
+    const reservation=await budget(env).fetch('https://budget.internal/reserve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alternatives:options.map(p=>p.reserved),visitor:await visitorKey(ip),privateWorkspace:!!env.ACCESS_TOKEN})});
     if(!reservation.ok)throw Error('Budget service unavailable');
     const result=await reservation.json();
     if(!result.ok)return json({error:result.scope==='visitor'?'Your daily free-use allowance has been reached. It resets at 00:00 UTC.':'The workspace daily free-use budget is full. Try again after 00:00 UTC.',reset:result.reset},429);
+    const index=result.index??0;
+    if(!Number.isInteger(index)||!options[index])throw Error('Invalid reservation');
+    plan=options[index];economy=index>0;
   }catch{return json({error:'Usage protection is temporarily unavailable. No inference was started.'},503);}
   try{
     const messages=[{role:'system',content:base+'\nUnderlying model: '+plan.model.name+(instructions?'\nUser preferences: '+instructions:'')},...plan.context.map(({role,content})=>({role,content}))];
     const stream=await env.AI.run(plan.model.id,{messages,max_tokens:plan.maxTokens,temperature:0.5,stream:true});
     if(!(stream instanceof ReadableStream))return json({error:'Unexpected inference response.'},502);
-    return new Response(stream,{headers:sseHeaders(plan.model.name,plan.selected)});
+    return new Response(stream,{headers:{...sseHeaders(plan.model.name,plan.selected),'X-NGP-Economy':economy?'1':'0'}});
   }catch(e){
     const msg=String(e?.message||'');
     if(/quota|neurons|limit|429|allocation/i.test(msg))return json({error:'Free AI capacity reached. Try again later or after 00:00 UTC.',reset:resetAt()},429);

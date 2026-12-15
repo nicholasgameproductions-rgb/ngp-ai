@@ -10,3 +10,10 @@ test('quota error does not trigger paid fallback',async()=>assert.equal((await w
 test('requires budget binding before AI call',async()=>{let called=false;const r=await worker.fetch(req(valid),{AI:{run:()=>{called=true}}});assert.equal(r.status,503);assert.equal(called,false)});
 test('blocks inference after budget reservation is denied',async()=>{let called=false;const denied={idFromName:()=>1,get:()=>({fetch:async()=>Response.json({ok:false,scope:'workspace'})})};const r=await worker.fetch(req(valid),{BUDGET:denied,AI:{run:()=>{called=true}}});assert.equal(r.status,429);assert.equal(called,false)});
 test('greeting and brand identity can be answered locally',async()=>{const r=await worker.fetch(req({model:'auto',messages:[{role:'user',content:'what are you'}]}),{});assert.equal(r.status,200);assert.match(await r.text(),/NGP AI/);assert.equal(r.headers.get('X-NGP-Mode'),'local')});
+
+test('uses compact plan when preferred reservation does not fit',async()=>{
+  const BUDGET={idFromName:()=>1,get:()=>({fetch:async()=>Response.json({ok:true,index:1})})};
+  let model;const AI={run:async(id)=>{model=id;return new ReadableStream({start(c){c.close()}})}};
+  const response=await worker.fetch(req({model:'auto',messages:[{role:'user',content:'Derive an equation'}]}),{BUDGET,AI});
+  assert.equal(response.status,200);assert.equal(model,'@cf/openai/gpt-oss-20b');assert.equal(response.headers.get('X-NGP-Economy'),'1');
+});

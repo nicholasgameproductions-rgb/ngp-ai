@@ -11,18 +11,20 @@ export class UsageBudget {
       return Response.json({limit:DAILY_BUDGET,reserved:value?.date===day?value.used:0,reset});
     }
     if(path!=='/reserve'||request.method!=='POST')return new Response(null,{status:404});
-    const {amount,visitor,privateWorkspace}=await request.json();
-    if(!Number.isSafeInteger(amount)||amount<1||amount>DAILY_BUDGET||typeof visitor!=='string'||!/^[0-9a-f]{32}$/.test(visitor))return new Response(null,{status:400});
+    const {amount,alternatives,visitor,privateWorkspace}=await request.json();
+    const choices=alternatives??[amount];
+    if(!Array.isArray(choices)||choices.length<1||choices.length>2||choices.some(n=>!Number.isSafeInteger(n)||n<1||n>DAILY_BUDGET)||typeof visitor!=='string'||!/^[0-9a-f]{32}$/.test(visitor))return new Response(null,{status:400});
     const result=await this.state.storage.transaction(async txn=>{
       let value=await txn.get('day');
       if(value?.date!==day)value={date:day,used:0,visitors:{}};
       const personal=value.visitors[visitor]||0;
-      if(value.used+amount>DAILY_BUDGET)return {ok:false,scope:'workspace',reset};
-      if(!privateWorkspace&&personal+amount>PUBLIC_BUDGET)return {ok:false,scope:'visitor',reset};
+      const index=choices.findIndex(n=>value.used+n<=DAILY_BUDGET&&(privateWorkspace||personal+n<=PUBLIC_BUDGET));
+      if(index<0)return {ok:false,scope:choices.some(n=>value.used+n<=DAILY_BUDGET)?'visitor':'workspace',reset};
+      const amount=choices[index];
       value.used+=amount;
       if(!privateWorkspace)value.visitors[visitor]=personal+amount;
       await txn.put('day',value);
-      return {ok:true,remaining:DAILY_BUDGET-value.used,reset};
+      return {ok:true,index,remaining:DAILY_BUDGET-value.used,reset};
     });
     return Response.json(result);
   }

@@ -19,3 +19,10 @@ test('daily reset and local responses',()=>{
   assert.equal(resetAt(Date.parse('2026-12-15T09:00:00Z')),'2026-12-16T00:00:00.000Z');
   assert.match(localReply([msg('wsp')],''),/up/);assert.equal(localReply([msg('hi')],'Reply in French'),null);
 });
+
+test('Auto can spend less without a second inference call',async()=>{
+  const {requestOptions}=await import('../src/routing.js');
+  const options=requestOptions('auto',[msg('Derive the equation')]);
+  assert.equal(options.length,2);assert.equal(options[0].selected,'deep');assert.equal(options[1].selected,'fast');assert.ok(options[1].reserved<options[0].reserved);
+  assert.equal(requestOptions('deep',[msg('Derive the equation')]).length,1);
+});

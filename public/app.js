@@ -101,6 +101,7 @@ function render(){
     if(m.role==='assistant')markdown(content,m.content||'Writing a response…');
     else content.textContent=m.display||m.content;
     row.append(content);
+    if(m.economy&&!running)row.append(el('p','Auto used a smaller response budget to conserve free usage.','response-note'));
     if(m.incomplete&&!running)row.append(el('p','Response may be incomplete.','response-note'));
     if(!running){
       const actions=el('div',undefined,'actions');
@@ -161,6 +162,7 @@ async function generate(){
     }
     if(!response.body)throw Error('Empty response stream.');
     assistant.model=response.headers.get('X-NGP-Model')||'';
+    assistant.economy=response.headers.get('X-NGP-Economy')==='1';
     await readSSE(response.body,frame=>{
       if(frame.error)throw Error(frame.error);
       if(frame.text)assistant.content+=frame.text;

@@ -14,7 +14,7 @@ export function localReply(messages,instructions){
   if(/^(thanks|thank you|thx|ty)$/.test(text))return 'You’re welcome!';
   return null;
 }
-export function planRequest(mode,messages,instructions=''){
+export function planRequest(mode,messages,instructions='',compact=false){
   const last=messages.at(-1).content;
   const recent=messages.slice(-4).map(m=>m.content).join('\n').slice(-12000);
   const substantial=/\b(prove|derive|debug|refactor|algorithm|architecture|calculus|differential equation|step.by.step|reasoning|solve|audit|optimize|proof|complex|equation|troubleshoot)\b/i.test(last);
@@ -22,9 +22,9 @@ export function planRequest(mode,messages,instructions=''){
   const technical=substantial||(/^(continue|fix it|try again|why|explain more)\b/i.test(last)&&/\b(code|equation|algorithm|error|debug|proof)\b/i.test(recent));
   const selected=mode==='deep'||(mode==='auto'&&technical)?'deep':'fast';
   const model=models[selected];
-  const maxTokens=selected==='deep'?(detailed||technical?6144:3072):(detailed||technical||last.length>1200?4096:last.length>240?2048:1024);
-  const contextLimit=selected==='deep'?28000:14000;
-  const context=messages.slice(selected==='deep'?-24:-16);
+  const maxTokens=compact?(detailed||technical?1536:512):selected==='deep'?(detailed||technical?6144:3072):(detailed||technical||last.length>1200?3072:last.length>240?1536:768);
+  const contextLimit=compact?6000:selected==='deep'?28000:14000;
+  const context=messages.slice(compact?-8:selected==='deep'?-24:-16);
   let chars=context.reduce((n,m)=>n+m.content.length,0);
   while(context.length>1&&chars>contextLimit)chars-=context.shift().content.length;
   while(context.length>1&&context[0].role==='assistant')context.shift();
@@ -33,4 +33,13 @@ export function planRequest(mode,messages,instructions=''){
   const inputTokens=Math.ceil(bytes/2)+450+context.length*12;
   const reserved=Math.max(1,Math.ceil((inputTokens*model.inputRate+maxTokens*model.outputRate)/1000000*1.15));
   return {selected,model,maxTokens,context,reserved};
+}
+
+// Try the preferred plan first; when the daily allowance is low, Auto can use
+// the smaller model and a compact context without paying for a classifier.
+export function requestOptions(mode,messages,instructions=''){
+  const preferred=planRequest(mode,messages,instructions);
+  if(mode!=='auto')return [preferred];
+  const compact=planRequest('fast',messages,instructions,true);
+  return compact.reserved<preferred.reserved?[preferred,compact]:[preferred];
 }

@@ -1,24 +1,70 @@
 # NGP AI
 
-Independent AI workspace by Nicholas Game Productions. Cloudflare Workers AI powers GPT-OSS 20B and 120B; this is not the proprietary ChatGPT service.
+An independent chat assistant from Nicholas Game Productions.
 
-## Deploy from a Chromebook
+**[Open NGP AI](https://ai.nicholasgp.lol)** · [NGP](https://nicholasgp.lol)
 
-1. Open Cloudflare Dashboard → Workers & Pages → Create application → GitHub.
-2. Import this repository, select main, and name the Worker ngp-ai.
-3. Root directory: repository root. Build command: npm test. Deploy command: npx wrangler deploy.
-4. Keep the account on the Workers Free plan. The AI binding is declared in wrangler.jsonc.
-5. Before sharing, add a long random runtime secret named ACCESS_TOKEN under Worker Settings → Variables and Secrets. Enter that key in NGP AI settings. Without it, the endpoint is public and may exhaust your free quota.
-6. Use the workers.dev address or add ai.nicholasgp.lol in Settings → Domains & Routes if your domain is on this account.
+NGP AI runs on Cloudflare Workers with GPT-OSS models. It is not the ChatGPT service. There is no server to leave running at home and no separate OpenAI API key to buy.
 
-Chat history is stored in your browser; inference is processed by Cloudflare. Temporary chats are not saved locally but still use remote inference. No web browsing, voice, image generation or account synchronization in this version. Free quotas are shared account-wide; there is no paid fallback. The per-isolate rate limit is best effort, not a distributed quota.
+## Models
 
-For local development: npm install, npm test, npm run dev. For deployment: npm run deploy.
+| Mode | What it does |
+| --- | --- |
+| Auto | Selects a model based on the question. Uses a smaller budget when free capacity is low. |
+| GPT-OSS 20B | Everyday questions, writing and quick coding help. |
+| GPT-OSS 120B | More demanding reasoning, technical work and longer answers. |
 
-## Interface and response rendering
+Chats support streaming, Markdown, equations, code copying, text attachments, editing, retrying, temporary mode and export. Appearance and accessibility settings are saved in the browser.
 
-The build bundles Markdown and KaTeX locally, without browser CDN requests. Wrangler runs `npm run build` automatically before deployment. `npm test` checks the worker, streaming parser, and Markdown renderer. Cloudflare Workers Builds installs npm dependencies before running the build command; keep the existing Git integration and deploy command. Chat storage keys remain unchanged. The default 20B model has a 4096-token output budget; 120B has 6144. Inference is still limited by the account's free quota. An interrupted or length-limited reply can be continued manually.
+## Hosting and free usage
 
-## Automatic model and free-use protection
+The website is served by Cloudflare's edge network, not a home PC. Requests start the Worker on demand; it does not need keep-alive pings, a background process or scheduled restarts.
 
-Auto chooses GPT-OSS 20B for everyday queries and GPT-OSS 120B for technical questions, using local heuristics (no extra classification call). Output caps are adaptive; exact single-message greetings and identity questions can be answered locally without inference. The `UsageBudget` SQLite Durable Object is created by Wrangler migrations; no database setup is required. It reserves estimated neurons before inference (8,500 per UTC day across this app; 1,500 per IP/day for public access). Reservations are intentionally conservative, including the maximum output allowance and a margin, and are not refunded. They are not actual billing or token counts. Other Workers AI apps in the same Cloudflare account share the provider's 10,000-neuron free allocation, and provider capacity/limits can still block requests. Set ACCESS_TOKEN to restrict access and remove the public per-IP allowance; the workspace guard remains. Keep Workers on Free, and do not enable paid fallback. In Settings the user can see estimated budget remaining and reset time. The budget rolls over automatically each UTC day. No prompt text is stored in the Durable Object, only reservation counters and daily hashed visitor keys.
+Workers AI currently includes 10,000 neurons per account per UTC day on the Free plan. NGP AI reserves up to 8,500 estimated neurons per day, leaving room for estimation error and other usage. Public visitors receive up to 1,500 estimated neurons per IP per day. An authenticated private workspace shares the full app allowance.
+
+- Auto uses a single model call per answer, rather than a separate model call to classify prompts.
+- Output limits and retained context depend on the request. Basic standalone greetings and identity questions use a local response.
+- When a preferred Auto plan does not fit, the budget service atomically checks a cheaper option before starting inference.
+- The SQLite Durable Object retains daily counters across restarts and deployments. Counters roll over automatically at 00:00 UTC on the next request.
+- Reservations are conservative estimates and are not refunded. They are not actual billing data. Cloudflare's own limits still apply, including usage from other Workers on the account.
+- There is no automatic paid fallback. If neither plan fits, chat requests stop until the next daily reset. Existing chats, settings and the interface remain available subject to Cloudflare's hosting limits.
+
+Free hosting is not a guarantee of unlimited inference or permanent availability. Provider policies, quotas and outages may change. Keep the account on Workers Free to prevent paid overages.
+
+[Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+
+## Deploy
+
+For an existing Cloudflare Git integration, changes to `main` should deploy automatically. For a new deployment:
+
+1. In [Cloudflare Dashboard](https://dash.cloudflare.com/), open **Workers & Pages** and create a Worker from GitHub.
+2. Select this repository, the `main` branch and the repository root.
+3. Use `npm test` as the build check and `npx wrangler deploy` as the deploy command. Wrangler runs the asset build defined in `wrangler.jsonc`.
+4. Keep the Workers Free plan. The AI binding and SQLite Durable Object migration are included in the configuration.
+5. Add `ai.nicholasgp.lol` under **Settings → Domains & Routes** if needed.
+6. Optionally set a long random `ACCESS_TOKEN` runtime secret under **Settings → Variables and Secrets** for private access. Enter it in NGP AI Settings. Never commit the secret to GitHub.
+
+To check deployment, open `/api/status`. A healthy configuration reports `ready: true`. This checks binding configuration, not whether inference is currently available.
+
+## Development
+
+```sh
+npm install
+npm test
+npm run dev
+```
+
+`npm run build` bundles Markdown and KaTeX assets locally. No third-party CDN is needed to render replies.
+
+```text
+public/       Browser interface
+src/          Worker, request routing, budget and formatting
+scripts/      Asset build
+test/         Backend, routing, storage and renderer tests
+```
+
+## Data
+
+Chat history and preferences are stored locally. Temporary chats are not saved by the app. All inference messages are sent to Cloudflare for processing. The budget object stores reservation totals and daily hashed visitor identifiers, not prompt text. The access key is kept in session storage when entered. This release does not provide account sync, web search, voice or image generation.
+
+Maintained by Nicholas Game Productions.
