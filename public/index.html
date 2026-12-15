@@ -10,7 +10,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/vendor/katex.min.css">
-  <script type="module" src="/app.js?v=2.0.0"></script>
+  <script type="module" src="/app.js?v=2.1.0"></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to message input</a>
@@ -73,7 +73,7 @@
         <div class="composebar">
           <button id="attach" type="button" class="subtle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2"/></svg> Attach file</button>
           <input type="file" id="file" hidden accept=".txt,.md,.csv,.json,.js,.ts,.py,.html,.css,.log,.xml,.yaml,.yml,.pdf,.docx,.xlsx,.pptx,.odt,.ods">
-          <label class="research-toggle"><input id="researchToggle" type="checkbox"> Research</label><span id="modeNote" class="sr-only">GPT-OSS 20B</span>
+          <label class="research-toggle"><input id="researchToggle" type="checkbox"> Research</label><label class="research-toggle"><input id="jsonMode" type="checkbox"> JSON</label><span id="modeNote" class="sr-only">GPT-OSS 20B</span>
           <span class="spacer"></span>
           <button id="send" type="submit" class="primary">Send <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
           <button id="stop" type="button" class="primary" hidden>Stop</button>
@@ -93,6 +93,7 @@
     <label class="field" for="access">Access key (if required)<input type="password" id="access" autocomplete="off"></label>
     <section class="usage-panel" aria-labelledby="usageTitle"><h3 id="usageTitle">Free usage</h3><p id="usageStatus" role="status">Checking budget…</p><p id="providerStatus" role="status">Checking integrations…</p><p id="releaseStatus" class="fine">Checking server version…</p><p>Auto uses the larger model for complex work and falls back to smaller cloud models when needed. Estimated reservations are reconciled when the provider reports complete usage. This is not a billing meter.</p></section>
     <p class="fine">NGP AI uses open-weight models on Cloudflare Workers AI, including GPT-OSS and Granite. It is not ChatGPT. Chats are saved in this browser; temporary chats are not saved locally. Cloud model messages are sent to Cloudflare or an explicitly enabled fallback provider. Research sends the current query to Wikipedia, public GitHub, or configured Brave Search. No AI model is downloaded to your device. Cloud inference is subject to free usage limits.</p>
+    <fieldset><legend>Private workspace</legend><p id="syncState" role="status">Checking availability…</p><label class="field" for="syncPass">Encryption passphrase<input id="syncPass" type="password" autocomplete="off" minlength="12"></label><p class="fine">At least 12 characters. The passphrase never leaves this browser. Lost passphrases cannot be recovered.</p><button id="syncUpload" type="button" class="subtle" disabled>Save encrypted backup</button><button id="syncRestore" type="button" class="subtle" disabled>Restore encrypted backup</button><button id="adminOpen" type="button" class="subtle" disabled>Workspace status</button></fieldset>
     <fieldset><legend>Backup and transfer</legend><button id="backup" type="button" class="subtle">Download backup</button><button id="importBackup" type="button" class="subtle">Import backup</button><input id="backupFile" type="file" accept=".json" hidden></fieldset>
     <div class="dialogactions"><button id="clear" type="button" class="danger">Delete saved chats</button><button class="primary" value="close">Done</button></div>
   </form>
@@ -105,6 +106,7 @@
     <div class="dialogactions"><button id="deleteChat" type="button" class="danger">Delete chat</button><button id="renameChat" type="button" class="primary">Save changes</button></div>
   </form>
 </dialog>
+<dialog id="adminDialog" aria-labelledby="adminTitle"><div class="dialoghead"><h2 id="adminTitle">Workspace status</h2><form method="dialog"><button class="subtle">Close</button></form></div><dl class="admin-stats"><dt>Release</dt><dd id="adminVersion"></dd><dt>Estimated daily usage</dt><dd id="adminUsage"></dd><dt>Reserved inference requests today</dt><dd id="adminRequests"></dd><dt>Configured providers</dt><dd id="adminProviders"></dd><dt>Daily reset</dt><dd id="adminReset"></dd></dl><p class="fine">This is app-level telemetry, not a provider billing or uptime report.</p></dialog>
 <dialog id="workDialog" aria-labelledby="workTitle" class="workspace-dialog"><div class="dialoghead"><h2 id="workTitle">Workspace</h2><form method="dialog"><button class="subtle">Close</button></form></div><div class="work-actions"><button id="workCopy" type="button" class="subtle">Copy</button><button id="workDownload" type="button" class="subtle">Download</button><button id="workRender" type="button" class="subtle">Preview HTML (no scripts)</button></div><div class="work-grid"><textarea id="workText" aria-label="Editable response"></textarea><iframe id="workPreview" title="Sandboxed static HTML preview" sandbox hidden></iframe></div></dialog>
 </body>
 </html>

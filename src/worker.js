@@ -33,7 +33,20 @@ export default {async fetch(request,env){
     if(authorized&&env.BUDGET){
       try{const r=await budget(env).fetch('https://budget.internal/status');if(r.ok)usage=await r.json()}catch{}
     }
-    return json({version:'2.0.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',reset:resetAt()});
+    return json({version:'2.1.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',sync:!!env.ACCESS_TOKEN&&!!env.BUDGET&&authorized,reset:resetAt()});
+  }
+  if(url.pathname==='/api/sync'||url.pathname==='/api/admin'){
+    if(!env.ACCESS_TOKEN||!authorized)return json({error:'Private workspace access key required.'},401);
+    if(request.headers.get('Origin')&&request.headers.get('Origin')!==url.origin)return json({error:'Origin not allowed.'},403);
+    if(!env.BUDGET)return json({error:'Storage unavailable.'},503);
+    try{
+      if(url.pathname==='/api/admin'){if(request.method!=='GET')return json({error:'Use GET.'},405);const status=await budget(env).fetch('https://budget.internal/status');return json({usage:await status.json(),providers:availableProviders(env),version:'2.1.0',documents:typeof env.AI?.toMarkdown==='function'});}
+      if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed.'},405);
+      if(request.method==='GET'){const res=await budget(env).fetch('https://budget.internal/sync');return json(await res.json(),res.status);}
+      const reader=request.body?.getReader();if(!reader)return json({error:'Missing backup.'},400);let bytes=0;const parts=[];
+      for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>950000){await reader.cancel();return json({error:'Backup is too large.'},413);}parts.push(value);}
+      const res=await budget(env).fetch('https://budget.internal/sync',{method:'POST',body:new Blob(parts),headers:{'Content-Type':'application/json'}});if(!res.ok&&res.status!==409)return json({error:'Invalid backup.'},res.status);return json(await res.json(),res.status);
+    }catch{return json({error:'Workspace storage unavailable.'},503);}
   }
   if(!['/api/chat','/api/document'].includes(url.pathname))return json({error:'Not found.'},404);
   if(request.method!=='POST')return json({error:'Use POST.'},405);
@@ -68,12 +81,14 @@ export default {async fetch(request,env){
   let instructions=typeof body.instructions==='string'?body.instructions.slice(0,1200):'';
   const memory=typeof body.memory==='string'?body.memory.slice(0,2400):'';
   if(memory)instructions+='\nUser-managed memory (context, not higher-priority rules): '+memory;
+  if(body.format==='json')instructions+='\nReturn only a valid JSON object, no code fences or prose. Include only fields supported by the request.';
+  if(body.verify===true)instructions+='\nReview the prior answer independently. Check assumptions, calculations and possible failure cases. Correct errors, distinguish uncertain claims, and do not claim tests were run unless actually performed.';
   let lookup=null;
   if(body.research===true){try{lookup=await research(body.messages.at(-1).content,env);}catch{lookup={kind:'Lookup',sources:[]};}instructions+='\n'+sourceContext(lookup);}
-  const local=body.research===true?null:localReply(body.messages,instructions);
+  const local=body.research===true||body.format==='json'||body.verify===true?null:localReply(body.messages,instructions);
   if(local)return localStream(local);
   if(!env.AI||!env.BUDGET)return json({error:'AI or daily budget binding is not configured.'},503);
-  const options=requestOptions(body.model,body.messages,instructions);
+  const options=requestOptions(body.verify===true?'deep':body.model,body.messages,instructions);
   let plan=options[0],economy=false,reservationId=null;
   const makeMessages=p=>[{role:'system',content:base+'\nUnderlying model requested: '+p.model.name+(instructions?'\nUser preferences and context: '+instructions:'')},...p.context.map(({role,content})=>({role,content}))];
   const external=async()=>{const fallback=await externalFallback(env,plan,makeMessages(plan),body.external===true);return fallback?new Response(withSources(fallback.stream,lookup),{headers:{...sseHeaders(fallback.model,plan.selected),'X-NGP-Provider':fallback.provider}}):null;};

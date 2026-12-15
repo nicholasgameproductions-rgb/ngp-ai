@@ -1,7 +1,13 @@
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
 
-const md = new MarkdownIt({html:false,linkify:true,breaks:false,typographer:false});
+const md = new MarkdownIt({html:false,linkify:true,breaks:false,typographer:false,highlight(source,lang){
+  if(!/^(js|javascript|ts|typescript|json|py|python|java|c|cpp|css|bash|sh|sql|html|xml|yaml|yml)$/i.test(lang)||source.length>40000)return '';
+  const pattern=/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|#[^\n]*|\b(?:const|let|var|function|class|return|if|else|for|while|import|export|async|await|new|def|from|public|private|static|try|catch|throw|true|false|null|None|True|False|SELECT|FROM|WHERE)\b|\b\d+(?:\.\d+)?\b)/g;
+  const esc=md.utils.escapeHtml;let out='',last=0;
+  for(const m of source.matchAll(pattern)){out+=esc(source.slice(last,m.index));const t=m[0],kind=/^['"]/.test(t)?'string':/^(\/\/|#)/.test(t)?'comment':/^\d/.test(t)?'number':'keyword';out+='<span class="syntax-'+kind+'">'+esc(t)+'</span>';last=m.index+t.length;}
+  return out+esc(source.slice(last));
+}});
 const escape = md.utils.escapeHtml;
 const mathOptions = {throwOnError:false,trust:false,strict:'ignore',maxExpand:300,maxSize:20,output:'htmlAndMathml'};
 

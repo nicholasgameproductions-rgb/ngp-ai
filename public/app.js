@@ -1,6 +1,7 @@
 let renderMarkdown=null;
 import('./vendor/format.js').then(m=>{renderMarkdown=m.renderMarkdown;if(current){renderedCount=-1;render();}}).catch(()=>{});
 import {readSSE} from './stream.js';
+import {encryptBackup,decryptBackup} from './encrypted-sync.js';
 import {normalizeBackup,compactHistory,safeSourceURL,downloadFile,previewHTML} from './workspace.js';
 const cloudModes=['auto','economy','fast','deep','balanced','code'];
 const normalizeModel=mode=>cloudModes.includes(mode)?mode:'auto';
@@ -114,6 +115,7 @@ function render(){
     else content.textContent=m.display||m.content;
     row.append(content);
     if(m.economy&&!running)row.append(el('p','Auto selected a lower-cost model to conserve free usage.','response-note'));
+    if(m.jsonInvalid&&!running)row.append(el('p','The model did not produce a valid JSON object. Retry or use the workspace to correct it.','response-note'));
     if(m.provider&&!running)row.append(el('p',m.provider,'response-note'));
     if(m.incomplete&&!running)row.append(el('p','Response may be incomplete.','response-note'));
     if(m.sources?.length){const details=el('details',undefined,'sources');details.append(el('summary',(m.research||'Research')+' · '+m.sources.length+' sources'));const list=el('ol');for(const source of m.sources){const url=safeSourceURL(source.url);if(!url)continue;const item=el('li'),link=el('a',String(source.title||url).slice(0,180));link.href=url;link.target='_blank';link.rel='noopener noreferrer';item.append(link);list.append(item);}details.append(list);row.append(details);}
@@ -125,7 +127,9 @@ function render(){
         actions.append(copy);
         const branch=el('button','Branch chat');branch.onclick=()=>{if(temporary){$('notice').textContent='Temporary chats cannot be branched into saved chats.';return;}const fork={...create(),title:current.title+' (branch)',messages:structuredClone(current.messages.slice(0,i+1)),model:current.model,folder:current.folder||''};current=fork;switchChat();persist();};actions.append(branch);
         const work=el('button','Open workspace');work.onclick=()=>openWorkspace(m.content);actions.append(work);
+        if(m.json){const save=el('button','Download JSON');save.onclick=()=>downloadFile('ngp-result.json',m.content,'application/json');actions.append(save);}
         if(i===current.messages.length-1){
+          const verify=el('button','Check answer');verify.onclick=()=>{current.messages.push({role:'user',content:'Independently check your previous answer. Correct mistakes and identify uncertainty.',verify:true});persist();generate();};actions.append(verify);
           const regen=el('button','Retry response');
           regen.onclick=()=>{current.messages.pop();generate()};actions.append(regen);if(m.incomplete){const next=el('button','Continue response');next.onclick=()=>{current.messages.push({role:'user',content:'Continue from where you left off, without repeating the previous answer.'});persist();generate()};actions.append(next)}
         }
@@ -172,7 +176,7 @@ async function generate(){
     const messages=historyData.recent;
     const memory=temporary?'':[(prefs.memory||''),historyData.recall?'Relevant earlier user messages:\n'+historyData.recall:''].filter(Boolean).join('\n').slice(0,2400);
     const useResearch=$('researchToggle').checked;
-    const requestBody={model:chat.model,instructions:prefs.instructions,memory,messages,research:useResearch,external:!!prefs.external};
+    const requestBody={model:chat.model,instructions:prefs.instructions,memory,messages,research:useResearch,external:!!prefs.external,format:$('jsonMode').checked?'json':'text',verify:!!chat.messages.at(-2)?.verify};
     const cacheKey=!temporary&&prefs.cache&&!useResearch?JSON.stringify(requestBody):null;
     const onFrame=frame=>{
       if(frame.error)throw Error(frame.error);
@@ -186,7 +190,7 @@ async function generate(){
     if(saved&&Date.now()-saved.time<300000){
       Object.assign(assistant,saved.message,{provider:'Private session cache'});ended=true;
     }else{
-      const maxParts=prefs.autoContinue===false?1:3;
+      const maxParts=prefs.autoContinue===false||requestBody.format==='json'?1:3;
       for(let part=0;part<maxParts;part++){
         limited=false;ended=false;
         const payload=part===0?requestBody:{...requestBody,research:false,messages:[...messages.slice(-25),{role:'assistant',content:assistant.content.slice(-24000)},{role:'user',content:'Continue exactly where the previous reply stopped. Do not repeat previous text. Finish the answer.'}]};
@@ -202,13 +206,14 @@ async function generate(){
         if(part+1<maxParts){$('notice').textContent='Continuing response…';}
       }
       $('notice').textContent='';
-      if(cacheKey&&ended&&!limited&&assistant.content&&assistant.content.length<20000){
+      if(cacheKey&&ended&&!limited&&assistant.content&&assistant.content.length<20000&&requestBody.format!=='json'&&!requestBody.verify){
         if(cache.size>=12)cache.delete(cache.keys().next().value);
         cache.set(cacheKey,{time:Date.now(),message:structuredClone(assistant)});
       }
     }
     if(!assistant.content)throw Error('No answer was received. Try again.');
     assistant.incomplete=limited||!ended;
+    if(requestBody.format==='json'){try{const value=JSON.parse(assistant.content);if(!value||Array.isArray(value)||typeof value!=='object')throw Error();assistant.json=true;}catch{assistant.jsonInvalid=true;}}
     if(assistant.incomplete)$('notice').textContent=limited?'The model reached its output limit. You can continue below.':'The stream ended without a completion signal. You can continue if needed.';
   }catch(e){
     if(e.name!=='AbortError')$('notice').textContent=e.message;
@@ -252,14 +257,14 @@ $('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('sea
 };
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus()});
 $('export').onclick=()=>{if(!current.messages.length)return;const data=new Blob([current.messages.map(m=>'## '+(m.role==='user'?'You':'NGP AI')+'\n\n'+m.content).join('\n\n')],{type:'text/markdown'}),url=URL.createObjectURL(data),a=el('a');a.href=url;a.download='ngp-conversation.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-function theme(){document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('instructions').value=prefs.instructions||'';$('memory').value=prefs.memory||'';$('autoContinue').checked=prefs.autoContinue!==false;$('privateCache').checked=!!prefs.cache;$('external').checked=!!prefs.external;$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=sessionStorage.getItem('ngp.access')||'';$('prefs').showModal();refreshStatus()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,instructions:$('instructions').value,memory:$('memory').value,autoContinue:$('autoContinue').checked,cache:$('privateCache').checked,external:$('external').checked,largeText:$('largeText').checked,contrast:$('contrast').checked};if(!prefs.cache)cache.clear();write('ngp.prefs',prefs);sessionStorage.setItem('ngp.access',$('access').value);theme();refreshStatus()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){chats=[];cache.clear();write('ngp.chats',chats);newChat()}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches);newChat();$('prompt').blur();refreshStatus(true);
+function theme(){document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('instructions').value=prefs.instructions||'';$('memory').value=prefs.memory||'';$('autoContinue').checked=prefs.autoContinue!==false;$('privateCache').checked=!!prefs.cache;$('external').checked=!!prefs.external;$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=sessionStorage.getItem('ngp.access')||'';$('prefs').showModal();refreshStatus()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,instructions:$('instructions').value,memory:$('memory').value,autoContinue:$('autoContinue').checked,cache:$('privateCache').checked,external:$('external').checked,largeText:$('largeText').checked,contrast:$('contrast').checked};if(!prefs.cache)cache.clear();write('ngp.prefs',prefs);if(sessionStorage.getItem('ngp.access')!==$('access').value)cache.clear();sessionStorage.setItem('ngp.access',$('access').value);theme();refreshStatus()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){chats=[];cache.clear();write('ngp.chats',chats);newChat()}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches);newChat();$('prompt').blur();refreshStatus(true);
 async function refreshStatus(initial=false){
   try{
     const key=sessionStorage.getItem('ngp.access');
     const res=await fetch('/api/status',{headers:key?{Authorization:'Bearer '+key}:{}});
     if(!res.ok)throw Error();
     const s=await res.json();
-    $('releaseStatus').textContent=s.version?'Server v'+s.version:'Server online';$('providerStatus').textContent='Configured providers: '+(s.providers||['Cloudflare']).join(', ')+' · Lookup: '+(s.research||'Unavailable');
+    $('releaseStatus').textContent=s.version?'Server v'+s.version:'Server online';$('providerStatus').textContent='Configured providers: '+(s.providers||['Cloudflare']).join(', ')+' · Lookup: '+(s.research||'Unavailable');$('syncState').textContent=s.sync?'Private encrypted sync available.':'Set the workspace access key to enable private sync.';$('syncUpload').disabled=!s.sync;$('syncRestore').disabled=!s.sync;$('adminOpen').disabled=!s.sync;
     $('usageStatus').textContent=s.usage
       ?Math.max(0,Math.round(100*(1-s.usage.reserved/s.usage.limit)))+'% of estimated workspace budget remaining. Resets daily at '+new Date(s.usage.reset).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' local time.'
       :s.locked?'Enter your access key to view the budget.':'Usage estimate unavailable.';
@@ -290,4 +295,43 @@ $('backupFile').onchange=async()=>{
     if(!confirm('Import '+data.chats.length+' conversations? Existing chats will be kept.'))return;
     chats=[...data.chats,...chats];write('ngp.chats',chats);if(data.memory&&confirm('Also replace your saved memory with the imported memory?'))$('memory').value=data.memory;history();announce('Backup imported.');
   }catch(e){alert(e.message);}
+};
+
+function authHeaders(){const key=$('access').value||sessionStorage.getItem('ngp.access');return key?{Authorization:'Bearer '+key}:{};}
+async function syncRequest(method='GET',data){
+  const response=await fetch('/api/sync',{method,headers:{...authHeaders(),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
+  const result=await response.json();
+  if(!response.ok)throw Error(response.status===409?'Another device changed the backup. Reload it before uploading.':result.error||'Sync unavailable.');
+  return result;
+}
+async function syncAction(restore){
+  if(running)return;
+  const pass=$('syncPass').value;
+  $('syncUpload').disabled=true;$('syncRestore').disabled=true;
+  try{
+    const previous=await syncRequest();
+    if(restore){
+      if(!previous.revision)throw Error('No cloud backup exists.');
+      const plain=await decryptBackup(previous,pass);
+      const data=normalizeBackup(plain,cloudModes);
+      if(!confirm('Restore '+data.chats.length+' conversations? Existing chats will be kept; duplicates may be imported.'))return;
+      chats=[...data.chats,...chats];write('ngp.chats',chats);
+      if(data.memory&&confirm('Restore memory from the backup?'))$('memory').value=data.memory;
+      history();$('syncState').textContent='Encrypted backup restored.';
+    }else{
+      if(previous.revision&&!confirm('Replace the existing encrypted cloud backup with this browser’s saved chats?'))return;
+      if(previous.revision)await decryptBackup(previous,pass);
+      const encrypted=await encryptBackup({format:'ngp-workspace-1',chats,memory:$('memory').value},pass);
+      const result=await syncRequest('POST',{...encrypted,revision:previous.revision||0});
+      $('syncState').textContent='Encrypted backup saved · revision '+result.revision;
+    }
+  }catch(e){$('syncState').textContent=e.message;}finally{$('syncPass').value='';$('syncUpload').disabled=false;$('syncRestore').disabled=false;}
+}
+$('syncUpload').onclick=()=>syncAction(false);
+$('syncRestore').onclick=()=>syncAction(true);
+$('adminOpen').onclick=async()=>{
+  try{const response=await fetch('/api/admin',{headers:authHeaders()});const data=await response.json();if(!response.ok)throw Error(data.error||'Admin unavailable.');
+    $('adminVersion').textContent=data.version;$('adminUsage').textContent=data.usage.reserved+' / '+data.usage.limit+' estimated neurons';
+    $('adminRequests').textContent=String(data.usage.requests||0);$('adminProviders').textContent=data.providers.join(', ');$('adminReset').textContent=new Date(data.usage.reset).toLocaleString();$('adminDialog').showModal();
+  }catch(e){$('syncState').textContent=e.message;}
 };

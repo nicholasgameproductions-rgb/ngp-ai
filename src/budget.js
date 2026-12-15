@@ -7,9 +7,17 @@ export class UsageBudget {
   async fetch(request){
     const now=Date.now(),day=new Date(now).toISOString().slice(0,10),reset=resetAt(now);
     const path=new URL(request.url).pathname;
+    if(path==='/sync'&&request.method==='GET'){return Response.json(await this.state.storage.get('encryptedBackup')||{revision:0});}
+    if(path==='/sync'&&request.method==='POST'){
+      let data;try{data=await request.json();}catch{return new Response(null,{status:400});}
+      const valid=typeof data?.ciphertext==='string'&&data.ciphertext.length<=900000&&/^[A-Za-z0-9+/=]+$/.test(data.ciphertext)&&typeof data.salt==='string'&&data.salt.length===24&&typeof data.iv==='string'&&data.iv.length===16&&data.version===1&&Number.isSafeInteger(data.revision)&&data.revision>=0;
+      if(!valid)return new Response(null,{status:400});
+      const result=await this.state.storage.transaction(async txn=>{const old=await txn.get('encryptedBackup');if((old?.revision||0)!==data.revision)return {conflict:true};const next={version:1,salt:data.salt,iv:data.iv,ciphertext:data.ciphertext,revision:data.revision+1,updated:new Date().toISOString()};await txn.put('encryptedBackup',next);return {revision:next.revision,updated:next.updated};});
+      return Response.json(result,{status:result.conflict?409:200});
+    }
     if(path==='/status'){
       const value=await this.state.storage.get('day');
-      return Response.json({limit:DAILY_BUDGET,reserved:value?.date===day?value.used:0,reset});
+      return Response.json({limit:DAILY_BUDGET,reserved:value?.date===day?value.used:0,requests:value?.date===day?value.requests||0:0,reset});
     }
     if(path==='/settle'&&request.method==='POST'){
       const {id,actual}=await request.json();
@@ -34,7 +42,7 @@ export class UsageBudget {
       const index=choices.findIndex(n=>value.used+n<=DAILY_BUDGET&&(privateWorkspace||personal+n<=PUBLIC_BUDGET));
       if(index<0)return {ok:false,scope:choices.some(n=>value.used+n<=DAILY_BUDGET)?'visitor':'workspace',reset};
       const amount=choices[index];
-      value.used+=amount;
+      value.used+=amount;value.requests=(value.requests||0)+1;
       if(!privateWorkspace)value.visitors[visitor]=personal+amount;
       value.pending??={};
       const id=Object.keys(value.pending).length<MAX_PENDING?crypto.randomUUID():null;

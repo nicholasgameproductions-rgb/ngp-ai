@@ -1,12 +1,12 @@
 {
   "name": "ngp-ai",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --remote",
     "deploy": "wrangler deploy",
-    "test": "node --check public/app.js && node --test",
+    "test": "node --check public/app.js && node --check public/encrypted-sync.js && node --test",
     "build": "node scripts/build.mjs"
   },
   "devDependencies": {
