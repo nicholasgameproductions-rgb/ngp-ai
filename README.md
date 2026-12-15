@@ -17,7 +17,7 @@ Streaming responses, Markdown, equations, code copy, file attachments, editable 
 
 ## Hosting
 
-Workers AI has a finite daily free allocation shared across an account. NGP AI reserves a conservative app budget in a SQLite Durable Object and resets it each UTC day. There is no paid fallback. Free inference can pause when the allowance runs out; existing browser chat history remains available. Keep the account on Workers Free. This is not an unlimited inference service.
+Workers AI has a finite daily free allocation shared across an account. NGP AI reserves a conservative app budget in a SQLite Durable Object and resets it each UTC day. Auto prefers GPT-OSS 120B for hard work, GPT-OSS 20B for ordinary work, and uses a cheaper model only if the preferred plan does not fit. Arithmetic-only prompts use a bounded server-side calculator without model inference. Reservations reconcile against final provider-reported usage when available; otherwise the conservative charge remains. There is no paid fallback. Free inference can pause when the allowance runs out; existing browser chat history remains available. Keep the account on Workers Free. This is not an unlimited inference service.
 
 ## Development and deployment
 

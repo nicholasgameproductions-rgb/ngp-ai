@@ -1,5 +1,6 @@
 import {modes,localReply,requestOptions,resetAt} from './routing.js';
 export {UsageBudget} from './budget.js';
+import {meterStream} from './meter.js';
 
 const base=String.raw`You are NGP AI, an independent assistant by Nicholas Game Productions. You use open-weight language models hosted on Cloudflare; you are not ChatGPT. State your product identity and underlying model accurately. Match the user's language; short greetings like wsp, yo, and hi default to English. Answer simple questions directly. For hard problems, reason carefully, check calculations and assumptions, and explain relevant steps. Ask only useful clarifying questions. Do not claim access to web search, tools, or private information that is unavailable. Use normal Markdown for headings, lists, tables and fenced code; use \( ... \) or \[ ... \] for math. Prioritize finishing the answer within the available output budget.`;
 const buckets=new Map();
@@ -24,7 +25,7 @@ export default {async fetch(request,env){
     if(authorized&&env.BUDGET){
       try{const r=await budget(env).fetch('https://budget.internal/status');if(r.ok)usage=await r.json()}catch{}
     }
-    return json({version:'1.7.1',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,reset:resetAt()});
+    return json({version:'1.8.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,reset:resetAt()});
   }
   if(url.pathname!=='/api/chat')return json({error:'Not found.'},404);
   if(request.method!=='POST')return json({error:'Use POST.'},405);
@@ -51,7 +52,7 @@ export default {async fetch(request,env){
   if(local)return localStream(local);
   if(!env.AI||!env.BUDGET)return json({error:'AI or daily budget binding is not configured.'},503);
   const options=requestOptions(body.model,body.messages,instructions);
-  let plan=options[0],economy=false;
+  let plan=options[0],economy=false,reservationId=null;
   try{
     const reservation=await budget(env).fetch('https://budget.internal/reserve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alternatives:options.map(p=>p.reserved),visitor:await visitorKey(ip),privateWorkspace:!!env.ACCESS_TOKEN})});
     if(!reservation.ok)throw Error('Budget service unavailable');
@@ -59,14 +60,16 @@ export default {async fetch(request,env){
     if(!result.ok)return json({error:result.scope==='visitor'?'Your daily free-use allowance has been reached. It resets at 00:00 UTC.':'The workspace daily free-use budget is full. Try again after 00:00 UTC.',reset:result.reset},429);
     const index=result.index??0;
     if(!Number.isInteger(index)||!options[index])throw Error('Invalid reservation');
-    plan=options[index];economy=index>0;
+    plan=options[index];economy=index>0;reservationId=result.id||null;
   }catch{return json({error:'Usage protection is temporarily unavailable. No inference was started.'},503);}
   try{
     const messages=[{role:'system',content:base+'\nUnderlying model: '+plan.model.name+(instructions?'\nUser preferences: '+instructions:'')},...plan.context.map(({role,content})=>({role,content}))];
     const stream=await env.AI.run(plan.model.id,{messages,max_tokens:plan.maxTokens,temperature:0.5,stream:true});
     if(!(stream instanceof ReadableStream))return json({error:'Unexpected inference response.'},502);
-    return new Response(stream,{headers:{...sseHeaders(plan.model.name,plan.selected),'X-NGP-Economy':economy?'1':'0'}});
+    const output=reservationId?meterStream(stream,plan.model,actual=>budget(env).fetch('https://budget.internal/settle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:reservationId,actual})})):stream;
+    return new Response(output,{headers:{...sseHeaders(plan.model.name,plan.selected),'X-NGP-Economy':economy?'1':'0'}});
   }catch(e){
+    if(reservationId){try{await budget(env).fetch('https://budget.internal/settle',{method:'POST',body:JSON.stringify({id:reservationId,actual:null})});}catch{}}
     const msg=String(e?.message||'');
     if(/quota|neurons|limit|429|allocation/i.test(msg))return json({error:'Free AI capacity reached. Try again later or after 00:00 UTC.',reset:resetAt()},429);
     return json({error:'Inference is temporarily unavailable. Try again later.'},502);

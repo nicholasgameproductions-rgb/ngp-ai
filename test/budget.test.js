@@ -20,3 +20,13 @@ test('reserves cheaper option atomically when preferred plan does not fit',async
   const result=await req([200,80]);assert.equal(result.index,1);assert.equal(result.remaining,20);
   assert.equal((await req([50,25])).ok,false);
 });
+
+test('reconciliation refunds only once',async()=>{
+ const map=new Map(),storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),transaction:async cb=>cb(storage)};
+ const b=new UsageBudget({storage});
+ const call=(path,body)=>b.fetch(new Request('https://budget.internal/'+path,{method:'POST',body:JSON.stringify(body)})).then(r=>r.json());
+ const res=await call('reserve',{amount:100,visitor:'a'.repeat(32),privateWorkspace:false});
+ await call('settle',{id:res.id,actual:20});await call('settle',{id:res.id,actual:20});
+ const status=await b.fetch(new Request('https://budget.internal/status')).then(r=>r.json());
+ assert.equal(status.reserved,20);
+});

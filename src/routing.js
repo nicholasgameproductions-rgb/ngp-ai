@@ -1,3 +1,4 @@
+import {calculatePrompt} from './calculator.js';
 export const models = {
   economy:{id:'@cf/ibm-granite/granite-4.0-h-micro',name:'Granite 4.0 Micro',inputRate:1542,outputRate:10158},
   fast:{id:'@cf/openai/gpt-oss-20b',name:'GPT-OSS 20B',inputRate:18182,outputRate:27273},
@@ -6,7 +7,10 @@ export const models = {
 export const modes=['auto','fast','deep','economy'];
 export const resetAt=(now=Date.now())=>new Date(Math.floor(now/86400000)*86400000+86400000).toISOString();
 export function localReply(messages,instructions){
-  if(instructions||messages.length!==1)return null;
+  if(instructions)return null;
+  const arithmetic=calculatePrompt(messages.at(-1).content);
+  if(arithmetic)return arithmetic;
+  if(messages.length!==1)return null;
   const text=messages[0].content.trim().toLowerCase().replace(/[!?.,]+$/,'');
   if(/^(what are you|who are you|what is ngp ai|are you chatgpt)$/.test(text))
     return 'I’m NGP AI, an independent assistant by Nicholas Game Productions. I use open-weight AI models hosted on Cloudflare. I’m not the ChatGPT service.';
@@ -18,9 +22,9 @@ export function localReply(messages,instructions){
 export function planRequest(mode,messages,instructions='',compact=false){
   const last=messages.at(-1).content;
   const recent=messages.slice(-4).map(m=>m.content).join('\n').slice(-12000);
-  const substantial=/\b(prove|derive|debug|refactor|algorithm|architecture|calculus|differential equation|step.by.step|reasoning|solve|audit|optimize|proof|complex|equation|troubleshoot)\b/i.test(last);
+  const substantial=/\b(prove|derive|debug|refactor|algorithm|architecture|calculus|differential equation|step.by.step|reasoning|solve|audit|optimize|proof|complex|equation|troubleshoot|security|concurrency|mathematics|integral|matrix|statistics|diagnose|compare tradeoffs|why does)\b/i.test(last);
   const detailed=/\b(complete|full|long|detailed|comprehensive|thorough|entire|continue|expand|essay|script|code|implement)\b/i.test(last);
-  const technical=substantial||(/^(continue|fix it|try again|why|explain more)\b/i.test(last)&&/\b(code|equation|algorithm|error|debug|proof)\b/i.test(recent));
+  const technical=substantial||last.length>1800||/```|\b(stack trace|exception|race condition|typeerror)\b/i.test(last)||(/^(continue|fix it|try again|why|explain more)\b/i.test(last)&&/\b(code|equation|algorithm|error|debug|proof)\b/i.test(recent));
   const selected=mode==='economy'?'economy':mode==='deep'||(mode==='auto'&&technical)?'deep':'fast';
   const model=models[selected];
   const maxTokens=compact?(detailed||technical?1536:512):selected==='deep'?(detailed||technical?6144:3072):(detailed||technical||last.length>1200?3072:last.length>240?1536:768);
@@ -41,6 +45,8 @@ export function planRequest(mode,messages,instructions='',compact=false){
 export function requestOptions(mode,messages,instructions=''){
   const preferred=planRequest(mode,messages,instructions);
   if(mode!=='auto')return [preferred];
-  const compact=planRequest('economy',messages,instructions,true);
-  return compact.reserved<preferred.reserved?[preferred,compact]:[preferred];
+  const candidates=[preferred];
+  if(preferred.selected==='deep')candidates.push(planRequest('fast',messages,instructions));
+  candidates.push(planRequest('economy',messages,instructions,true));
+  return candidates.filter((p,i)=>i===0||p.reserved<candidates[i-1].reserved);
 }

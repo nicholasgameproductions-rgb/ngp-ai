@@ -23,7 +23,7 @@ test('daily reset and local responses',()=>{
 test('Auto can spend less without a second inference call',async()=>{
   const {requestOptions}=await import('../src/routing.js');
   const options=requestOptions('auto',[msg('Derive the equation')]);
-  assert.equal(options.length,2);assert.equal(options[0].selected,'deep');assert.equal(options[1].selected,'economy');assert.ok(options[1].reserved<options[0].reserved);
+  assert.equal(options.length,3);assert.equal(options[0].selected,'deep');assert.equal(options[1].selected,'fast');assert.equal(options[2].selected,'economy');assert.ok(options[2].reserved<options[1].reserved&&options[1].reserved<options[0].reserved);
   assert.equal(requestOptions('deep',[msg('Derive the equation')]).length,1);
 });
 

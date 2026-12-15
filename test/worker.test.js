@@ -12,7 +12,7 @@ test('blocks inference after budget reservation is denied',async()=>{let called=
 test('greeting and brand identity can be answered locally',async()=>{const r=await worker.fetch(req({model:'auto',messages:[{role:'user',content:'what are you'}]}),{});assert.equal(r.status,200);assert.match(await r.text(),/NGP AI/);assert.equal(r.headers.get('X-NGP-Mode'),'local')});
 
 test('uses compact plan when preferred reservation does not fit',async()=>{
-  const BUDGET={idFromName:()=>1,get:()=>({fetch:async()=>Response.json({ok:true,index:1})})};
+  const BUDGET={idFromName:()=>1,get:()=>({fetch:async()=>Response.json({ok:true,index:2})})};
   let model;const AI={run:async(id)=>{model=id;return new ReadableStream({start(c){c.close()}})}};
   const response=await worker.fetch(req({model:'auto',messages:[{role:'user',content:'Derive an equation'}]}),{BUDGET,AI});
   assert.equal(response.status,200);assert.equal(model,'@cf/ibm-granite/granite-4.0-h-micro');assert.equal(response.headers.get('X-NGP-Economy'),'1');
