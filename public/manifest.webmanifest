@@ -1,0 +1,16 @@
+{
+  "name": "NGP AI",
+  "short_name": "NGP AI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#19191b",
+  "theme_color": "#19191b",
+  "icons": [
+    {
+      "src": "/mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
