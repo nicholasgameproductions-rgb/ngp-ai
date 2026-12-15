@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';import worker from '../src/worker.js';
+const req=(body,headers={})=>new Request('https://ngp.test/api/chat',{method:'POST',headers:{'Content-Type':'application/json','CF-Connecting-IP':crypto.randomUUID(),...headers},body:JSON.stringify(body)});
+const valid={model:'fast',messages:[{role:'user',content:'hello'}]};
+test('streams binding output and applies model allowlist',async()=>{let args;const env={AI:{run:async(...a)=>{args=a;return new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('data: {"response":"hi"}\n\n'));c.close()}})}}};const r=await worker.fetch(req(valid),env);assert.equal(r.status,200);assert.match(await r.text(),/hi/);assert.equal(args[0],'@cf/openai/gpt-oss-20b');assert.equal(args[1].stream,true)});
+test('rejects arbitrary models and malformed messages',async()=>{assert.equal((await worker.fetch(req({...valid,model:'bad'}),{})).status,400);assert.equal((await worker.fetch(req({...valid,messages:[{role:'system',content:'bad'}]}),{})).status,400)});
+test('protects configured access key',async()=>{assert.equal((await worker.fetch(req(valid),{ACCESS_TOKEN:'test'})).status,401);assert.equal((await worker.fetch(req(valid,{Authorization:'Bearer test'}),{ACCESS_TOKEN:'test'})).status,503)});
+test('rejects foreign origins',async()=>assert.equal((await worker.fetch(req(valid,{Origin:'https://other.test'}),{})).status,403));
+test('quota error does not trigger paid fallback',async()=>assert.equal((await worker.fetch(req(valid),{AI:{run:async()=>{throw Error('quota exceeded')}}})).status,429));
