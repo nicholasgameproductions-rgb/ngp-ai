@@ -57,3 +57,7 @@ The installable shell caches only public application assets for offline reopenin
 ### Interface
 
 The compact 2.2 layout keeps the chat readable while reducing sidebar width, header height and composer padding. Settings are grouped in native disclosure sections; secondary response actions are under More. Touch targets, large text, keyboard focus and high-contrast mode remain supported. No inference or storage changes are required.
+
+### Workspace 2.3
+
+Ctrl+K opens commands and chat search. Settings includes compact/comfortable density, accents, sidebar behavior, assistant style and optional automatic research. Saved prompts are local; sharing uses the browser share sheet or Markdown download, not public hosted links. Voice input uses browser speech recognition when supported and asks before starting; read-aloud uses browser speech synthesis. Drag/drop and screenshot paste are supported. Image uploads are resized locally and sent to Gemma vision only, without persisting image bytes. Long conversations initially render the latest 60 messages, with earlier turns available on demand. Partial answers are periodically saved. HTML preview updates live but remains sandboxed without scripts or network access.
