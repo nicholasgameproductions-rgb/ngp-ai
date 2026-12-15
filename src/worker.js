@@ -1,5 +1,5 @@
 const models = { fast: '@cf/openai/gpt-oss-20b', deep: '@cf/openai/gpt-oss-120b' };
-const base = 'You are NGP AI, an independent assistant by Nicholas Game Productions. Be accurate, clear and useful. Do not pretend to browse the web, execute code, or access personal data when you cannot. Identify your underlying model honestly.';
+const base = 'You are NGP AI, the independent AI assistant provided by Nicholas Game Productions, powered by an OpenAI open-weight GPT-OSS model hosted on Cloudflare. Your product identity is NGP AI, not ChatGPT. When asked who or what you are, state this accurately and distinguish the underlying model from the product. Reply in the language the user uses; default to natural English for short slang or ambiguous greetings such as wsp, yo, or hi. Prefer concise, direct replies for simple questions; expand when requested. Use standard Markdown for headings, lists, tables and fenced code, and LaTeX with \\( ... \\) or \\[ ... \\] for math. Finish the answer within the output budget. Do not invent access to browsing, tools, files, or personal information.';
 const buckets = new Map();
 const json = (body, status = 200) => Response.json(body, {status, headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export default { async fetch(request, env) {
@@ -24,7 +24,7 @@ export default { async fetch(request, env) {
   if (!env.AI) return json({error:'AI binding is not configured.'},503);
   const instructions = typeof body.instructions==='string' ? body.instructions.slice(0,1200) : '';
   try {
-    const stream = await env.AI.run(models[body.model], {messages:[{role:'system',content:base+' Underlying model: '+models[body.model]+(instructions?'\nUser preferences: '+instructions:'')},...body.messages.map(({role,content})=>({role,content}))], max_tokens:2048, stream:true});
+    const stream = await env.AI.run(models[body.model], {messages:[{role:'system',content:base+' Underlying model: '+(body.model==='deep'?'GPT-OSS 120B':'GPT-OSS 20B')+(instructions?'\nUser preferences: '+instructions:'')},...body.messages.map(({role,content})=>({role,content}))], max_tokens:body.model==='deep'?6144:4096, temperature:0.5, stream:true});
     if (!(stream instanceof ReadableStream)) return json({error:'Unexpected inference response.'},502);
     return new Response(stream,{headers:{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   } catch(e) {

@@ -14,3 +14,7 @@ Independent AI workspace by Nicholas Game Productions. Cloudflare Workers AI pow
 Chat history is stored in your browser; inference is processed by Cloudflare. Temporary chats are not saved locally but still use remote inference. No web browsing, voice, image generation or account synchronization in this version. Free quotas are shared account-wide; there is no paid fallback. The per-isolate rate limit is best effort, not a distributed quota.
 
 For local development: npm install, npm test, npm run dev. For deployment: npm run deploy.
+
+## Interface and response rendering
+
+The build bundles Markdown and KaTeX locally, without browser CDN requests. Wrangler runs `npm run build` automatically before deployment. `npm test` checks the worker, streaming parser, and Markdown renderer. Cloudflare Workers Builds installs npm dependencies before running the build command; keep the existing Git integration and deploy command. Chat storage keys remain unchanged. The default 20B model has a 4096-token output budget; 120B has 6144. Inference is still limited by the account's free quota. An interrupted or length-limited reply can be continued manually.
