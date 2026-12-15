@@ -10,3 +10,5 @@ test('local context retains newest prompt and bounds earlier history',()=>{
 test('does not silently truncate oversized current prompt',()=>assert.throws(()=>localContext([{role:'user',content:'x'.repeat(6000)}]),/too large/));
 
 test('CPU mode is an explicit local model',()=>assert.equal(isLocal('local-cpu'),true));
+
+test('GPU capability detection does not crash when browser GPU is missing',async()=>{const {probeGPU}=await import('../public/local-chat.js');assert.equal(await probeGPU(),undefined);});

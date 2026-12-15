@@ -39,10 +39,12 @@ export default {async fetch(request,env){
   let body;
   try{
     if(Number(request.headers.get('Content-Length'))>180000)throw Error();
-    const raw=await request.text();if(raw.length>180000)throw Error();body=JSON.parse(raw);
+    const reader=request.body?.getReader();if(!reader)throw Error();const decoder=new TextDecoder();let raw='',size=0;
+    try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>180000){await reader.cancel();throw Error();}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}body=JSON.parse(raw);
   }catch{return json({error:'Invalid or oversized request.'},400);}
   if(!Array.isArray(body?.messages)||!body.messages.length||body.messages.length>40||!modes.includes(body.model))return json({error:'Invalid chat or model.'},400);
   if(body.messages.some(m=>!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string'||m.content.length>24000))return json({error:'Invalid message or attachment too large.'},400);
+  if(!body.messages.at(-1).content.trim())return json({error:'Enter a message first.'},400);
   if(body.messages.at(-1).role!=='user')return json({error:'Last message must be from the user.'},400);
   const instructions=typeof body.instructions==='string'?body.instructions.slice(0,1200):'';
   const local=localReply(body.messages,instructions);

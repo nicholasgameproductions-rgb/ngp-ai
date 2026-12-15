@@ -21,7 +21,7 @@ Chats support streaming, Markdown, equations, code copying, text attachments, ed
 
 ## On-device mode
 
-**No compatible WebGPU adapter?** Choose Qwen 0.5B · CPU / Chromebook. GPU models also fall back to this model when no adapter is available, after asking permission to download it. It runs on WebAssembly with Transformers.js 3.8.1 in a dedicated browser worker. The int8 model weights are about 512 MB, plus runtime and working memory. The runtime comes from a pinned jsDelivr package and the weights from Hugging Face. No chat content is sent to these hosts by the app. CPU mode can be slow or unavailable on memory-constrained devices or networks that block these downloads. It is a smaller, less capable model than the GPU and cloud options.
+**No compatible WebGPU adapter?** Choose CPU · Qwen 0.5B. GPU models also fall back to this model when no adapter is available, after asking permission to download it. It runs on WebAssembly with Transformers.js 3.8.1 in a dedicated browser worker. The int8 model weights are about 512 MB, plus runtime and working memory. The pinned Transformers.js runtime is served from this site's own origin; model weights are downloaded from Hugging Face. No chat content is sent to these hosts by the app. CPU mode can be slow or unavailable on memory-constrained devices or networks that block these downloads. It is a smaller, less capable model than the GPU and cloud options.
 
 Select a Qwen model in the model menu to generate replies in the browser using [WebLLM](https://webllm.mlc.ai/). A WebGPU-capable browser, enough GPU memory and an initial large model download are required. The download is opt-in. Browser storage may cache model files, but may also evict them. The 1.5B model needs approximately 1.6–1.8 GB GPU memory; the 3B model needs 2.4–2.8 GB, plus browser overhead. Some Chromebooks do not support WebGPU or have insufficient memory.
 
@@ -79,3 +79,7 @@ test/         Backend, routing, storage and renderer tests
 Chat history and preferences are stored locally. Temporary chats are not saved by the app. Cloud-mode inference messages are sent to Cloudflare for processing; on-device inference messages remain in the browser. Model files are downloaded from WebLLM's configured model hosts. The budget object stores reservation totals and daily hashed visitor identifiers, not prompt text. The access key is kept in session storage when entered. This release does not provide account sync, web search, voice or image generation.
 
 Maintained by Nicholas Game Productions.
+
+### Compatibility
+
+Settings reports WebGPU availability. GPU modes offer a CPU fallback if the adapter is missing or initialization fails. CPU mode runs off the UI thread, with a timeout for stalled inference. While streaming, responses are shown as text and formatted when finished to reduce browser CPU use. The interface can still display text if the rich formatting bundle fails. Model downloads need network access and enough storage and memory. No local mode is guaranteed to run on every device.

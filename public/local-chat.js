@@ -7,6 +7,11 @@ export const localModes={
 export const isLocal=mode=>Object.hasOwn(localModes,mode);
 let engine=null, worker=null, loaded=null, cpuWorker=null;
 const accepted=new Set();
+let gpuProbe;
+export function probeGPU(){
+  if(!gpuProbe)gpuProbe=Promise.resolve().then(()=>globalThis.navigator?.gpu?.requestAdapter()).catch(()=>null);
+  return gpuProbe;
+}
 const abortError=()=>new DOMException('Generation stopped','AbortError');
 function release(){
   worker?.terminate();worker=null;engine=null;loaded=null;cpuWorker?.terminate();cpuWorker=null;
@@ -66,7 +71,10 @@ async function runCPU(context,signal,onFrame,onProgress){
   }
   const active=cpuWorker;
   await new Promise((resolve,reject)=>{
+    let timer;
+    const watchdog=()=>{clearTimeout(timer);timer=setTimeout(()=>{cleanup();release();reject(Error('CPU model stopped responding. Check memory and network access, then retry.'));},180000);};
     function cleanup(){
+      clearTimeout(timer);
       signal.removeEventListener('abort',onAbort);
       active.removeEventListener('message',onMessage);
       active.removeEventListener('error',onError);
@@ -75,6 +83,7 @@ async function runCPU(context,signal,onFrame,onProgress){
     function onAbort(){cleanup();reject(abortError());}
     function onError(){cleanup();reject(Error('CPU runtime failed to load. Check browser memory and whether model downloads are allowed on your network.'));}
     function onMessage({data}){
+      watchdog();
       if(data.type==='progress')onProgress(data.text);
       else if(data.type==='delta'){onProgress('');onFrame({text:data.text});}
       else if(data.type==='done'){cleanup();onProgress('');onFrame({done:true,truncated:data.truncated});resolve();}
@@ -85,7 +94,8 @@ async function runCPU(context,signal,onFrame,onProgress){
     active.addEventListener('message',onMessage);
     active.addEventListener('error',onError);
     active.addEventListener('messageerror',onError);
-    active.postMessage({type:'generate',messages:context});
+    watchdog();
+    try{active.postMessage({type:'generate',messages:context});}catch(error){cleanup();reject(error);}
   });
 }
 export async function generateLocal(mode,messages,instructions,signal,onFrame,onProgress,onModel=()=>{}){
@@ -97,7 +107,7 @@ export async function generateLocal(mode,messages,instructions,signal,onFrame,on
   try{
     let adapter=null;
     if(mode!=='local-cpu'&&navigator.gpu){
-      try{adapter=await abortable(navigator.gpu.requestAdapter(),signal);}
+      try{adapter=await abortable(probeGPU(),signal);}
       catch(e){if(e.name==='AbortError')throw e;}
     }
     if(mode==='local-cpu'||!adapter){
@@ -107,7 +117,14 @@ export async function generateLocal(mode,messages,instructions,signal,onFrame,on
       return;
     }
     onModel(localModes[mode].name);
-    const client=await load(mode,signal,onProgress,adapter);
+    let client;
+    try{client=await load(mode,signal,onProgress,adapter);}
+    catch(error){
+      if(error.name==='AbortError'||/cancelled/i.test(error.message))throw error;
+      if(!confirm('The GPU model could not load. Try the smaller CPU model instead?'))throw error;
+      release();onModel(localModes['local-cpu'].name);
+      await runCPU(context,signal,onFrame,onProgress);return;
+    }
     onProgress('');
     const stream=await abortable(client.chat.completions.create({messages:context,stream:true,temperature:0.5,max_tokens:1024}),signal);
     const iterator=stream[Symbol.asyncIterator]();

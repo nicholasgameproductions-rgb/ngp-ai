@@ -202,3 +202,5 @@ footer { width:min(850px,100%); padding:0 30px 12px; }
 #settings .settings-gear { display:block; width:20px; height:20px; flex:0 0 20px; stroke-width:1.7; fill:none; }
 
 .local-note{margin:0 0 8px;padding:0 4px;color:var(--muted);font-size:.78em}
+
+.content{min-width:0;overflow-wrap:anywhere}.content pre{overflow-wrap:normal}.header-title{max-width:min(32vw,320px)}.model-field select{max-width:220px}.local-note:empty{display:none}.actions button{border-radius:6px}.chatrow .more:hover{background:var(--hover)}@media(max-width:480px){.header-title{max-width:none}.model-field select{max-width:100%}.toolbar{column-gap:6px;row-gap:3px}.model-field{min-width:135px}}

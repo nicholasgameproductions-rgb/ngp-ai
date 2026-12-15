@@ -1,6 +1,7 @@
-import {renderMarkdown} from './vendor/format.js';
+let renderMarkdown=null;
+import('./vendor/format.js').then(m=>{renderMarkdown=m.renderMarkdown;if(current){renderedCount=-1;render();}}).catch(()=>{});
 import {readSSE} from './stream.js';
-import {isLocal,localModes,generateLocal,releaseLocal} from './local-chat.js';
+import {isLocal,localModes,generateLocal,releaseLocal,probeGPU} from './local-chat.js';
 const $=id=>document.getElementById(id), read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}, write=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{$('notice').textContent='Browser storage is full; changes may not persist.'}};
 let chats=read('ngp.chats',[]), prefs=read('ngp.prefs',{theme:'system',instructions:''}), current=null, temporary=false, running=null, attachment=null;
 const create=()=>({id:crypto.randomUUID(),title:'New conversation',messages:[],model:prefs.defaultModel||'auto',updated:Date.now()});
@@ -60,7 +61,8 @@ function switchChat(){ $('model').value=current.model||'auto';renderedCount=-1;$
 function newChat(temp=false){if(running)return;temporary=temp;current=create();switchChat()}
 function markdown(parent,source){
   // Model HTML is disabled by the Markdown parser; KaTeX is rendered with trust off.
-  parent.innerHTML=renderMarkdown(source);
+  if(!renderMarkdown){parent.textContent=source;parent.style.whiteSpace='pre-wrap';return;}
+  parent.style.whiteSpace='';parent.innerHTML=renderMarkdown(source);
   for(const pre of parent.querySelectorAll('pre')){pre.tabIndex=0;pre.setAttribute('aria-label','Code block');}
 }
 $('messages').addEventListener('click',async e=>{
@@ -77,7 +79,8 @@ let renderedChat=null, renderedCount=-1, renderedRunning=null;
 function render(){
   const root=$('messages'), viewport=$('scroll');
   const atBottom=viewport.scrollHeight-viewport.scrollTop-viewport.clientHeight<100;
-  const rebuild=renderedChat!==current.id||renderedCount!==current.messages.length||renderedRunning!==!!running;
+  const changedChat=renderedChat!==current.id;
+  const rebuild=changedChat||renderedCount!==current.messages.length||renderedRunning!==!!running;
   $('empty').hidden=!!current.messages.length;
   root.hidden=!current.messages.length;
   $('chatTitle').textContent=current.messages.length?current.title:'New chat';$('headerTitle').textContent=current.messages.length?current.title:'New chat';
@@ -86,7 +89,7 @@ function render(){
     const last=current.messages.at(-1);
     if(last?.role==='assistant'&&running){
       const content=root.lastElementChild?.querySelector('.content');
-      if(content)markdown(content,last.content||'Writing a response…');
+      if(content){content.textContent=last.content||'Writing a response…';content.style.whiteSpace='pre-wrap';}
     }
     if(atBottom)viewport.scrollTop=viewport.scrollHeight;
     return;
@@ -99,7 +102,7 @@ function render(){
     if(m.role==='assistant'&&m.model&&m.model!=='Local response')who.append(el('span',m.model,'model-caption'));
     row.setAttribute('aria-label',(m.role==='assistant'?'Assistant':'Your')+' message '+(i+1));
     row.append(who);
-    if(m.role==='assistant')markdown(content,m.content||'Writing a response…');
+    if(m.role==='assistant'){if(running&&i===current.messages.length-1){content.textContent=m.content||'Writing a response…';content.style.whiteSpace='pre-wrap';}else markdown(content,m.content||'Writing a response…');}
     else content.textContent=m.display||m.content;
     row.append(content);
     if(m.economy&&!running)row.append(el('p','Auto used a smaller response budget to conserve free usage.','response-note'));
@@ -131,10 +134,10 @@ function render(){
     }
     root.append(row);
   });
-  if(atBottom||!running)viewport.scrollTop=viewport.scrollHeight;
+  if(atBottom||changedChat)viewport.scrollTop=viewport.scrollHeight;
 }
 
-function setModel(){current.model=$('model').value;if(!isLocal(current.model))releaseLocal();$('localNote').hidden=!isLocal(current.model);$('modeNote').textContent=isLocal(current.model)?localModes[current.model].name:current.model==='auto'?'Auto model selection':current.model==='deep'?'GPT-OSS 120B':'GPT-OSS 20B';if(current.messages.length)persist()}
+function setModel(){current.model=$('model').value;if(!isLocal(current.model))releaseLocal();$('localNote').hidden=!isLocal(current.model);$('localNote').textContent=current.model==='local-cpu'?'CPU inference · No cloud quota. The first run downloads a model.':'On-device AI · No cloud quota. Model download required.';$('modeNote').textContent=isLocal(current.model)?localModes[current.model].name:current.model==='auto'?'Auto model selection':current.model==='deep'?'GPT-OSS 120B':'GPT-OSS 20B';if(current.messages.length)persist()}
 function showAttachment(){const box=$('attachment');box.replaceChildren();if(attachment){const b=el('button','Remove '+attachment.name);b.type='button';b.onclick=()=>{attachment=null;showAttachment();$('attach').focus()};box.append(b)}}
 async function generate(){
   if(running)return;
@@ -152,7 +155,7 @@ async function generate(){
     const headers={'Content-Type':'application/json'};
     const key=sessionStorage.getItem('ngp.access');
     if(key)headers.Authorization='Bearer '+key;
-    const messages=chat.messages.slice(0,-1).filter(m=>m.content).slice(-30).map(({role,content})=>({role,content}));
+    const messages=chat.messages.slice(0,-1).filter(m=>m.content).slice(-30).map(({role,content})=>({role,content:role==='assistant'&&content.length>24000?content.slice(-24000):content}));
     // Keep recent context, but avoid using the free allowance on huge old threads.
     while(messages.reduce((n,m)=>n+m.content.length,0)>64000&&messages.length>1)messages.shift();
     while(messages[0]?.role==='assistant'&&messages.length>1)messages.shift();
@@ -161,7 +164,7 @@ async function generate(){
       if(frame.text)assistant.content+=frame.text;
       if(frame.truncated)limited=true;
       if(frame.done)ended=true;
-      if(frame.text&&Date.now()-lastPaint>140){render();lastPaint=Date.now()}
+      if(frame.text&&Date.now()-lastPaint>160){render();lastPaint=Date.now()}
     };
     if(isLocal(chat.model)){
       assistant.model=localModes[chat.model].name;
@@ -197,9 +200,9 @@ async function generate(){
 
 $('composer').onsubmit=e=>{e.preventDefault();if(running)return;const v=$('prompt').value.trim();if(!v&&!attachment){if(current.messages.at(-1)?.role==='user')generate();return}const display=v+(attachment?'\n[Attached: '+attachment.name+']':''), content=v+(attachment?'\n\nAttached text file ('+attachment.name+'):\n'+attachment.text:'');if(content.length>24000){$('notice').textContent='Message is too large.';return}if(!current.messages.length)current.title=(v||attachment.name).slice(0,55);if(current.messages.at(-1)?.role==='user'&&!confirm('Replace the unanswered message?'))return;if(current.messages.at(-1)?.role==='user')current.messages.pop();current.messages.push({role:'user',content,display});$('prompt').value='';$('prompt').style.height='';attachment=null;showAttachment();persist();generate()};
 $('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}};$('prompt').oninput=()=>{$('prompt').style.height='auto';$('prompt').style.height=Math.min($('prompt').scrollHeight,180)+'px'};
-$('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;write('ngp.prefs',prefs);setModel()};$('temp').onclick=()=>{if(temporary&&current.messages.length&&!confirm('Leave this temporary chat? It will not be saved.'))return;newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;if(f.size>20000){$('notice').textContent='Text attachments must be under 20 KB.';return}attachment={name:f.name,text:await f.text()};showAttachment()};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus()});
+$('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;write('ngp.prefs',prefs);setModel();if(isLocal(current.model))checkDevice();};$('temp').onclick=()=>{if(temporary&&current.messages.length&&!confirm('Leave this temporary chat? It will not be saved.'))return;newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;if(f.size>20000){$('notice').textContent='Text attachments must be under 20 KB.';return}attachment={name:f.name,text:await f.text()};showAttachment()};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus()});
 $('export').onclick=()=>{if(!current.messages.length)return;const data=new Blob([current.messages.map(m=>'## '+(m.role==='user'?'You':'NGP AI')+'\n\n'+m.content).join('\n\n')],{type:'text/markdown'}),url=URL.createObjectURL(data),a=el('a');a.href=url;a.download='ngp-conversation.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-function theme(){document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('instructions').value=prefs.instructions||'';$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=sessionStorage.getItem('ngp.access')||'';$('prefs').showModal();refreshStatus()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,instructions:$('instructions').value,largeText:$('largeText').checked,contrast:$('contrast').checked};write('ngp.prefs',prefs);sessionStorage.setItem('ngp.access',$('access').value);theme();refreshStatus()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){chats=[];write('ngp.chats',chats);newChat()}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches);newChat();$('prompt').blur();refreshStatus(true);
+function theme(){document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('instructions').value=prefs.instructions||'';$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=sessionStorage.getItem('ngp.access')||'';$('prefs').showModal();refreshStatus();checkDevice()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,instructions:$('instructions').value,largeText:$('largeText').checked,contrast:$('contrast').checked};write('ngp.prefs',prefs);sessionStorage.setItem('ngp.access',$('access').value);theme();refreshStatus()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){chats=[];write('ngp.chats',chats);newChat()}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches);newChat();$('prompt').blur();refreshStatus(true);if(isLocal(current.model))checkDevice();
 async function refreshStatus(initial=false){
   try{
     const key=sessionStorage.getItem('ngp.access');
@@ -213,3 +216,19 @@ async function refreshStatus(initial=false){
     else if(initial&&s.locked&&!key)$('notice').textContent='This workspace requires an access key. Open Settings.';
   }catch{$('usageStatus').textContent='Backend status unavailable.';if(initial)$('notice').textContent='Backend unavailable.';}
 }
+
+async function checkDevice(){
+  $('deviceStatus').textContent='Checking browser compatibility…';
+  const adapter=await probeGPU();
+  const wasm=typeof WebAssembly!=='undefined';
+  $('deviceStatus').textContent=adapter?'WebGPU available. GPU models still need sufficient memory.':wasm?'WebGPU unavailable. CPU mode works without WebGPU, subject to memory and model downloads.':'Local inference unavailable. Use a cloud model.';
+  for(const option of $('model').options){
+    if(option.value==='local-light'||option.value==='local-smart'){
+      option.disabled=!adapter&&option.value!==current.model;
+      option.title=adapter?'':'WebGPU unavailable on this device';
+    }
+  }
+  $('model').querySelector('option[value="local-cpu"]').disabled=!wasm&&current.model!=='local-cpu';
+  if(!adapter&&isLocal(current.model)&&current.model!=='local-cpu')$('localNote').textContent='WebGPU unavailable. This model will offer CPU mode instead.';
+}
+window.addEventListener('pagehide',()=>{running?.abort();releaseLocal();});

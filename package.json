@@ -1,6 +1,6 @@
 {
   "name": "ngp-ai",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,6 +16,7 @@
   "dependencies": {
     "markdown-it": "15.0.3",
     "katex": "0.19.1",
-    "@mlc-ai/web-llm": "0.2.88"
+    "@mlc-ai/web-llm": "0.2.88",
+    "@huggingface/transformers": "3.8.1"
   }
 }

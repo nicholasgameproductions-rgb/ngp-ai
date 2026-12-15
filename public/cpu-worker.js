@@ -1,6 +1,6 @@
 // Loaded only for CPU mode. Run inference off the UI thread.
 const MODEL='onnx-community/Qwen2.5-0.5B-Instruct';
-const DIST='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/';
+const DIST=new URL('./vendor/cpu/',self.location.href).href;
 let generator=null, library=null, busy=false;
 self.onmessage=async ({data})=>{
   if(data?.type!=='generate'||busy)return;
@@ -17,7 +17,7 @@ self.onmessage=async ({data})=>{
     }
     if(!generator){
       generator=await library.pipeline('text-generation',MODEL,{
-        device:'wasm',dtype:'q8',revision:'516c8d0',
+        device:'wasm',dtype:'q8',revision:'main',
         progress_callback:p=>{
           if(p.status==='progress'&&Number.isFinite(p.progress)){
             self.postMessage({type:'progress',text:'Downloading CPU model · '+Math.round(p.progress)+'%'});
@@ -32,7 +32,7 @@ self.onmessage=async ({data})=>{
     const streamer=new library.TextStreamer(generator.tokenizer,{
       skip_prompt:true,skip_special_tokens:true,
       callback_function:text=>{emitted+=text;self.postMessage({type:'delta',text});},
-      token_callback_function:ids=>{tokens+=ids.length;}
+      token_callback_function:ids=>{tokens+=Array.isArray(ids)?ids.length:1;}
     });
     const output=await generator(data.messages,{max_new_tokens:limit,do_sample:false,return_full_text:false,streamer,repetition_penalty:1.05});
     if(!emitted){

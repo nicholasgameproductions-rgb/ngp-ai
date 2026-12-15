@@ -9,3 +9,9 @@ await cp('node_modules/katex/dist/fonts','public/vendor/fonts',{recursive:true})
 for(const entry of ['browser-client','browser-worker']){
   await build({entryPoints:['src/'+entry+'.js'],bundle:true,format:'esm',minify:true,legalComments:'linked',outfile:'public/vendor/'+entry+'.js',target:'es2022',platform:'browser'});
 }
+
+// Serve the CPU runtime from our own origin rather than a second JS CDN.
+await mkdir('public/vendor/cpu',{recursive:true});
+for(const file of ['transformers.min.js','ort-wasm-simd-threaded.jsep.mjs','ort-wasm-simd-threaded.jsep.wasm']){
+  await copyFile('node_modules/@huggingface/transformers/dist/'+file,'public/vendor/cpu/'+file);
+}
