@@ -13,6 +13,7 @@
   <script type="module" src="/app.js?v=2.1.1"></script>
 </head>
 <body>
+<noscript><p style="padding:1rem">NGP AI needs JavaScript to send messages and display replies. Enable it in your browser to use chat.</p></noscript>
 <a class="skip" href="#prompt">Skip to message input</a>
 <div id="shell">
   <aside id="sidebar" aria-label="Chat sidebar">
@@ -52,13 +53,13 @@
       <h1 id="chatTitle" class="sr-only">New chat</h1>
       <div id="empty">
         <img src="/mark.svg" alt="" width="42" height="42">
-        <h2>How can I help?</h2>
-        <p>Ask a question, work through an idea, or start a project.</p>
+        <h2>New conversation</h2>
+        <p>Choose a model above, then type a message or attach a file.</p>
         <div class="suggestions" aria-label="Example prompts">
-          <button data-prompt="Help me debug this code.">Debug code</button>
-          <button data-prompt="Explain a topic in simple terms.">Explain a topic</button>
-          <button data-prompt="Help me plan a new project.">Plan a project</button>
-          <button data-prompt="Help me revise a piece of writing.">Review writing</button>
+          <button data-prompt="I have a bug. Help me find the cause.">Debug a bug</button>
+          <button data-prompt="Explain a concept with an example.">Learn a concept</button>
+          <button data-prompt="Help me break a project into steps.">Plan a project</button>
+          <button data-prompt="Review my draft for clarity.">Review a draft</button>
         </div>
       </div>
       <div id="messages" hidden></div>
