@@ -34,7 +34,7 @@ The /api/status endpoint reports configuration and estimated usage, not live mod
 
 ## Privacy
 
-Saved chats and preferences stay in browser storage. Cloud inference sends relevant messages to Cloudflare. Temporary chats are not saved locally. The usage object stores counters, not chat text. No account sync, web search, voice or image generation. NGP AI is an independent product, not ChatGPT.
+Saved chats and preferences stay in browser storage. Cloud inference sends relevant messages to Cloudflare. Temporary chats are not saved locally. The usage object stores counters and, when enabled by a private workspace, an encrypted backup snapshot; it does not store plaintext chat history. Research is opt-in. Private encrypted backup transfer is available; automatic multi-user account synchronization, voice and image generation are not included. NGP AI is an independent product, not ChatGPT.
 
 [Cloudflare pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 
@@ -49,3 +49,7 @@ Saved memory is editable; older relevant user messages are extracted locally. Te
 ### Version 2.1
 
 Private workspace status and encrypted cross-device backup are available when ACCESS_TOKEN is set. The browser encrypts a snapshot using AES-GCM and PBKDF2 (310,000 iterations); the server stores only ciphertext, salt, IV and revision. The encryption passphrase is separate from the access key. Sync is manual, not a multi-user account service or automatic merge. Backup is capped at 650 KB of plaintext. Check answer requests a separate model review (not independent factual proof); JSON mode validates whether the output is a JSON object and offers download when valid. Code highlighting is lightweight and the preview remains script-free. No third-party provider has been activated by this commit.
+
+### Maintenance
+
+The installable shell caches only public application assets for offline reopening. It does not cache API responses, credentials or conversation content; inference needs a network. Dependabot proposes dependency updates, and a separate weekly audit checks production dependencies. Existing Cloudflare Git builds should run `npm test` before deploying. An actual automatic Cloudflare rollback is not configured by the repository; use the dashboard's deployment history to restore a known-good release if needed. Provider status shows configuration and short-lived cooldowns, not verified upstream uptime.

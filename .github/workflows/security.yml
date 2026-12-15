@@ -1,0 +1,21 @@
+name: Dependency audit
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 8 * * 1'
+  pull_request:
+    paths:
+      - 'package.json'
+      - '.github/workflows/security.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high

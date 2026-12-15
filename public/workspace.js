@@ -7,7 +7,7 @@ export function normalizeBackup(data,modes){
     const messages=c.messages.map(m=>{
       if(!['user','assistant'].includes(m?.role)||typeof m.content!=='string'||m.content.length>200000)throw Error('Invalid message.');
       size+=m.content.length;if(size>2000000)throw Error('Backup exceeds the browser storage safety limit.');
-      return {role:m.role,content:m.content,display:typeof m.display==='string'?m.display.slice(0,24000):undefined,model:typeof m.model==='string'?m.model.slice(0,100):undefined,incomplete:!!m.incomplete};
+      return {role:m.role,content:m.content,display:typeof m.display==='string'?m.display.slice(0,24000):undefined,model:typeof m.model==='string'?m.model.slice(0,100):undefined,incomplete:!!m.incomplete,provider:typeof m.provider==='string'?m.provider.slice(0,100):undefined,research:typeof m.research==='string'?m.research.slice(0,80):undefined,sources:Array.isArray(m.sources)?m.sources.slice(0,5).filter(s=>safeSourceURL(s?.url)).map(s=>({title:String(s.title||s.url).slice(0,180),url:safeSourceURL(s.url)})):undefined,json:!!m.json,jsonInvalid:!!m.jsonInvalid};
     });
     return {id:crypto.randomUUID(),title:c.title.slice(0,90),messages,model:modes.includes(c.model)?c.model:'auto',updated:Number.isFinite(c.updated)?c.updated:Date.now(),pinned:!!c.pinned,folder:typeof c.folder==='string'?c.folder.slice(0,60):''};
   });

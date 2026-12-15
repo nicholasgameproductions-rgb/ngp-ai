@@ -1,5 +1,6 @@
 // Opt-in, private-workspace fallbacks only. Never accept client-supplied keys or URLs.
 const cooldown=new Map();
+export function providerHealth(env){return availableProviders(env).map(name=>({name,state:name==='Cloudflare'?'configured':(cooldown.get(name)||0)>Date.now()?'cooldown':'configured'}));}
 export function availableProviders(env){
   return [...(env.AI?['Cloudflare']:[]),...(env.ACCESS_TOKEN&&env.GROQ_API_KEY?['Groq']:[]),...(env.ACCESS_TOKEN&&env.OPENROUTER_API_KEY?['OpenRouter Free']:[])];
 }

@@ -34,7 +34,8 @@ function history(){
   const folders=[...new Set(chats.map(c=>c.folder).filter(Boolean))].sort();
   $('folderFilter').replaceChildren(new Option('All chats',''),new Option('Pinned','__pinned'),...folders.map(x=>new Option(x,x)));
   $('folderFilter').value=[...$('folderFilter').options].some(x=>x.value===folder)?folder:'';
-  const matches=[...chats].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.updated-a.updated).filter(c=>(!folder||folder==='__pinned'&&c.pinned||c.folder===folder)&&(!q||(c.title+' '+c.messages.map(m=>m.content).join(' ')).toLowerCase().includes(q)));
+  const activeFolder=$('folderFilter').value;
+  const matches=[...chats].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.updated-a.updated).filter(c=>(!activeFolder||activeFolder==='__pinned'&&c.pinned||c.folder===activeFolder)&&(!q||(c.title+' '+c.messages.map(m=>m.content).join(' ')).toLowerCase().includes(q)));
   if(!matches.length){root.append(el('li',q?'No matching chats.':'No saved chats yet.','history-empty'));return}
   for(const c of matches){
     const row=el('li',undefined,'chatrow'+(c.id===current?.id?' active':''));
@@ -332,6 +333,9 @@ $('syncRestore').onclick=()=>syncAction(true);
 $('adminOpen').onclick=async()=>{
   try{const response=await fetch('/api/admin',{headers:authHeaders()});const data=await response.json();if(!response.ok)throw Error(data.error||'Admin unavailable.');
     $('adminVersion').textContent=data.version;$('adminUsage').textContent=data.usage.reserved+' / '+data.usage.limit+' estimated neurons';
-    $('adminRequests').textContent=String(data.usage.requests||0);$('adminProviders').textContent=data.providers.join(', ');$('adminReset').textContent=new Date(data.usage.reset).toLocaleString();$('adminDialog').showModal();
+    $('adminRequests').textContent=String(data.usage.requests||0);$('adminProviders').textContent=data.providerHealth?.map(p=>p.name+' ('+p.state+')').join(', ')||data.providers.join(', ');$('adminReset').textContent=new Date(data.usage.reset).toLocaleString();$('adminDialog').showModal();
   }catch(e){$('syncState').textContent=e.message;}
 };
+
+// The shell can reopen offline; inference always requires a network connection.
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{});

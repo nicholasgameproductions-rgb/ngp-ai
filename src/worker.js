@@ -2,7 +2,7 @@ import {modes,localReply,requestOptions,resetAt} from './routing.js';
 export {UsageBudget} from './budget.js';
 import {meterStream} from './meter.js';
 import {research,sourceContext} from './research.js';
-import {availableProviders,externalFallback} from './providers.js';
+import {availableProviders,externalFallback,providerHealth} from './providers.js';
 
 const base=String.raw`You are NGP AI, an independent assistant by Nicholas Game Productions. You use open-weight language models hosted on Cloudflare; you are not ChatGPT. State your product identity and underlying model accurately. Match the user's language; short greetings like wsp, yo, and hi default to English. Answer simple questions directly. For hard problems, reason carefully, check calculations and assumptions, and explain relevant steps. Ask only useful clarifying questions. Do not claim access to web search, tools, or private information that is unavailable. Use normal Markdown for headings, lists, tables and fenced code; use \( ... \) or \[ ... \] for math. Prioritize finishing the answer within the available output budget.`;
 const buckets=new Map();
@@ -33,14 +33,14 @@ export default {async fetch(request,env){
     if(authorized&&env.BUDGET){
       try{const r=await budget(env).fetch('https://budget.internal/status');if(r.ok)usage=await r.json()}catch{}
     }
-    return json({version:'2.1.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',sync:!!env.ACCESS_TOKEN&&!!env.BUDGET&&authorized,reset:resetAt()});
+    return json({version:'2.1.1',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),providerHealth:providerHealth(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',sync:!!env.ACCESS_TOKEN&&!!env.BUDGET&&authorized,reset:resetAt()});
   }
   if(url.pathname==='/api/sync'||url.pathname==='/api/admin'){
     if(!env.ACCESS_TOKEN||!authorized)return json({error:'Private workspace access key required.'},401);
     if(request.headers.get('Origin')&&request.headers.get('Origin')!==url.origin)return json({error:'Origin not allowed.'},403);
     if(!env.BUDGET)return json({error:'Storage unavailable.'},503);
     try{
-      if(url.pathname==='/api/admin'){if(request.method!=='GET')return json({error:'Use GET.'},405);const status=await budget(env).fetch('https://budget.internal/status');return json({usage:await status.json(),providers:availableProviders(env),version:'2.1.0',documents:typeof env.AI?.toMarkdown==='function'});}
+      if(url.pathname==='/api/admin'){if(request.method!=='GET')return json({error:'Use GET.'},405);const status=await budget(env).fetch('https://budget.internal/status');return json({usage:await status.json(),providers:availableProviders(env),providerHealth:providerHealth(env),version:'2.1.1',documents:typeof env.AI?.toMarkdown==='function'});}
       if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed.'},405);
       if(request.method==='GET'){const res=await budget(env).fetch('https://budget.internal/sync');return json(await res.json(),res.status);}
       const reader=request.body?.getReader();if(!reader)return json({error:'Missing backup.'},400);let bytes=0;const parts=[];
