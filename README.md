@@ -13,12 +13,15 @@ NGP AI runs on Cloudflare Workers with GPT-OSS models. It is not the ChatGPT ser
 | Auto | Selects a model based on the question. Uses a smaller budget when free capacity is low. |
 | GPT-OSS 20B | Everyday questions, writing and quick coding help. |
 | GPT-OSS 120B | More demanding reasoning, technical work and longer answers. |
+| Qwen 0.5B (CPU) | No WebGPU required; lightweight local model. |
 | Qwen 1.5B (on device) | Smaller browser model, no cloud inference quota. |
 | Qwen 3B (on device) | Stronger browser model for devices with more GPU memory. |
 
 Chats support streaming, Markdown, equations, code copying, text attachments, editing, retrying, temporary mode and export. Appearance and accessibility settings are saved in the browser.
 
 ## On-device mode
+
+**No compatible WebGPU adapter?** Choose Qwen 0.5B · CPU / Chromebook. GPU models also fall back to this model when no adapter is available, after asking permission to download it. It runs on WebAssembly with Transformers.js 3.8.1 in a dedicated browser worker. The int8 model weights are about 512 MB, plus runtime and working memory. The runtime comes from a pinned jsDelivr package and the weights from Hugging Face. No chat content is sent to these hosts by the app. CPU mode can be slow or unavailable on memory-constrained devices or networks that block these downloads. It is a smaller, less capable model than the GPU and cloud options.
 
 Select a Qwen model in the model menu to generate replies in the browser using [WebLLM](https://webllm.mlc.ai/). A WebGPU-capable browser, enough GPU memory and an initial large model download are required. The download is opt-in. Browser storage may cache model files, but may also evict them. The 1.5B model needs approximately 1.6–1.8 GB GPU memory; the 3B model needs 2.4–2.8 GB, plus browser overhead. Some Chromebooks do not support WebGPU or have insufficient memory.
 

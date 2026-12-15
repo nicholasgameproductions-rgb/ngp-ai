@@ -8,3 +8,5 @@ test('local context retains newest prompt and bounds earlier history',()=>{
   assert.equal(result.at(-1).content,'Latest question');assert.equal(result[0].role,'system');assert.ok(result.length<12);
 });
 test('does not silently truncate oversized current prompt',()=>assert.throws(()=>localContext([{role:'user',content:'x'.repeat(6000)}]),/too large/));
+
+test('CPU mode is an explicit local model',()=>assert.equal(isLocal('local-cpu'),true));

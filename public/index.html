@@ -40,7 +40,7 @@
     <header class="toolbar">
       <button id="openSide" class="subtle icon-only" aria-label="Show sidebar" aria-controls="sidebar" aria-expanded="false" title="Toggle sidebar"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
       <span id="headerTitle" class="header-title" aria-hidden="true">New chat</span>
-      <div class="model-field"><label for="model" class="sr-only">Model</label><select id="model" title="Choose model"><optgroup label="Cloud AI"><option value="auto">Auto</option><option value="fast">GPT-OSS 20B · Fast</option><option value="deep">GPT-OSS 120B · Advanced</option></optgroup><optgroup label="On-device AI · No cloud quota"><option value="local-light">Qwen 1.5B · On device</option><option value="local-smart">Qwen 3B · On device</option></optgroup></select></div>
+      <div class="model-field"><label for="model" class="sr-only">Model</label><select id="model" title="Choose model"><optgroup label="Cloud AI"><option value="auto">Auto</option><option value="fast">GPT-OSS 20B · Fast</option><option value="deep">GPT-OSS 120B · Advanced</option></optgroup><optgroup label="On-device AI · No cloud quota"><option value="local-cpu">Qwen 0.5B · CPU / Chromebook</option><option value="local-light">Qwen 1.5B · GPU</option><option value="local-smart">Qwen 3B · GPU</option></optgroup></select></div>
       <div class="spacer"></div>
       <button id="export" class="subtle" disabled>Export</button>
       <button id="temp" class="subtle toggle" aria-pressed="false" title="Start a chat that is not saved locally">Temporary chat</button>
@@ -64,7 +64,7 @@
     <footer>
       <div id="announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
       <div id="notice" role="status" aria-atomic="true"></div>
-      <p id="localNote" class="local-note" hidden>On-device AI · No cloud inference quota. Requires WebGPU and a model download.</p>
+      <p id="localNote" class="local-note" hidden>On-device AI · No cloud inference quota. CPU mode does not require WebGPU. First use downloads the model.</p>
       <form id="composer" aria-label="Send a message">
         <div id="attachment"></div>
         <label for="prompt" class="sr-only">Message</label>

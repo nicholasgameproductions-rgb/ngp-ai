@@ -165,7 +165,7 @@ async function generate(){
     };
     if(isLocal(chat.model)){
       assistant.model=localModes[chat.model].name;
-      await generateLocal(chat.model,messages,prefs.instructions||'',ctrl.signal,onFrame,message=>{$('notice').textContent=message;});
+      await generateLocal(chat.model,messages,prefs.instructions||'',ctrl.signal,onFrame,message=>{$('notice').textContent=message;},name=>{assistant.model=name;});
     }else{
       const response=await fetch('/api/chat',{method:'POST',headers,body:JSON.stringify({model:chat.model,instructions:prefs.instructions,messages}),signal:ctrl.signal});
       if(!response.ok){

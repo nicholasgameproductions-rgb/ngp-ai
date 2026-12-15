@@ -1,14 +1,15 @@
 // Browser inference is opt-in. Nothing in this module sends a chat to our server.
 export const localModes={
+  'local-cpu':{name:'Qwen2.5 0.5B (CPU)',size:'a 512 MB model download plus runtime and working memory'},
   'local-light':{name:'Qwen2.5 1.5B (on device)',size:'roughly 1.6–1.8 GB of GPU memory',base:'Qwen2.5-1.5B-Instruct'},
   'local-smart':{name:'Qwen2.5 3B (on device)',size:'roughly 2.4–2.8 GB of GPU memory',base:'Qwen2.5-3B-Instruct'}
 };
 export const isLocal=mode=>Object.hasOwn(localModes,mode);
-let engine=null, worker=null, loaded=null;
+let engine=null, worker=null, loaded=null, cpuWorker=null;
 const accepted=new Set();
 const abortError=()=>new DOMException('Generation stopped','AbortError');
 function release(){
-  worker?.terminate();worker=null;engine=null;loaded=null;
+  worker?.terminate();worker=null;engine=null;loaded=null;cpuWorker?.terminate();cpuWorker=null;
 }
 export function releaseLocal(){release();}
 function abortable(promise,signal){
@@ -33,16 +34,13 @@ export function localContext(messages,instructions=''){
   while(context.length>1&&context[0].role==='assistant')context.shift();
   return [{role:'system',content:system},...context];
 }
-async function load(mode,signal,progress){
-  if(!navigator.gpu)throw Error('On-device AI needs WebGPU. This browser or Chromebook may not support it.');
+async function load(mode,signal,progress,adapter){
   if(!accepted.has(mode)){
     if(!confirm('On-device AI downloads model files (potentially multiple GB), then uses '+localModes[mode].size+'. Your messages stay in the browser. Continue?'))throw Error('Model download cancelled. Choose another mode or retry.');
     accepted.add(mode);
   }
   if(engine&&loaded===mode)return engine;
   release();
-  const adapter=await abortable(navigator.gpu.requestAdapter(),signal);
-  if(!adapter)throw Error('No compatible WebGPU adapter. Use a supported device or select a cloud model.');
   const precision=adapter.features.has('shader-f16')?'q4f16_1':'q4f32_1';
   const id=localModes[mode].base+'-'+precision+'-MLC';
   const {CreateWebWorkerMLCEngine}=await abortable(import('./vendor/browser-client.js'),signal);
@@ -56,13 +54,60 @@ async function load(mode,signal,progress){
     loaded=mode;return engine;
   }catch(e){release();if(e.name==='AbortError')throw e;throw Error('Could not load the on-device model. Check WebGPU, available memory, storage and network access.');}
 }
-export async function generateLocal(mode,messages,instructions,signal,onFrame,onProgress){
+async function runCPU(context,signal,onFrame,onProgress){
+  if(typeof WebAssembly==='undefined')throw Error('This browser does not support WebAssembly.');
+  if(!accepted.has('local-cpu')){
+    if(!confirm('Use CPU mode? No WebGPU needed. The first run downloads about 512 MB of model weights plus the runtime. Replies may be slow on a Chromebook. Your chat stays on this device.'))throw Error('CPU model download cancelled.');
+    accepted.add('local-cpu');
+  }
+  if(!cpuWorker){
+    release();
+    cpuWorker=new Worker(new URL('./cpu-worker.js',import.meta.url),{type:'module'});
+  }
+  const active=cpuWorker;
+  await new Promise((resolve,reject)=>{
+    function cleanup(){
+      signal.removeEventListener('abort',onAbort);
+      active.removeEventListener('message',onMessage);
+      active.removeEventListener('error',onError);
+      active.removeEventListener('messageerror',onError);
+    }
+    function onAbort(){cleanup();reject(abortError());}
+    function onError(){cleanup();reject(Error('CPU runtime failed to load. Check browser memory and whether model downloads are allowed on your network.'));}
+    function onMessage({data}){
+      if(data.type==='progress')onProgress(data.text);
+      else if(data.type==='delta'){onProgress('');onFrame({text:data.text});}
+      else if(data.type==='done'){cleanup();onProgress('');onFrame({done:true,truncated:data.truncated});resolve();}
+      else if(data.type==='error'){cleanup();reject(Error(data.text));}
+    }
+    if(signal.aborted){reject(abortError());return;}
+    signal.addEventListener('abort',onAbort,{once:true});
+    active.addEventListener('message',onMessage);
+    active.addEventListener('error',onError);
+    active.addEventListener('messageerror',onError);
+    active.postMessage({type:'generate',messages:context});
+  });
+}
+export async function generateLocal(mode,messages,instructions,signal,onFrame,onProgress,onModel=()=>{}){
+
   if(!isLocal(mode))throw Error('Unknown on-device model.');
   const context=localContext(messages,instructions);
   const cancel=()=>release(); // Also cancels model download; no background GPU work.
   signal.addEventListener('abort',cancel,{once:true});
   try{
-    const client=await load(mode,signal,onProgress);
+    let adapter=null;
+    if(mode!=='local-cpu'&&navigator.gpu){
+      try{adapter=await abortable(navigator.gpu.requestAdapter(),signal);}
+      catch(e){if(e.name==='AbortError')throw e;}
+    }
+    if(mode==='local-cpu'||!adapter){
+      if(mode!=='local-cpu')onProgress('No WebGPU adapter. Switching to CPU mode…');
+      onModel(localModes['local-cpu'].name);
+      await runCPU(context,signal,onFrame,onProgress);
+      return;
+    }
+    onModel(localModes[mode].name);
+    const client=await load(mode,signal,onProgress,adapter);
     onProgress('');
     const stream=await abortable(client.chat.completions.create({messages:context,stream:true,temperature:0.5,max_tokens:1024}),signal);
     const iterator=stream[Symbol.asyncIterator]();
