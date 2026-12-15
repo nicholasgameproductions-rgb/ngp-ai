@@ -181,7 +181,7 @@ async function generate(){
     const historyData=compactHistory(chat.messages.slice(0,-1));
     const messages=historyData.recent;
     const memory=temporary?'':[(prefs.memory||''),historyData.recall?'Relevant earlier user messages:\n'+historyData.recall:''].filter(Boolean).join('\n').slice(0,2400);
-    const useResearch=$('researchToggle').checked||chat.model==='research'||!!prefs.autoTools&&/^(?:search (?:the web|online|for)|look up|research|find (?:sources|recent news))\b/i.test(messages.at(-1)?.content||'');
+    const useResearch=!chat.messages.at(-2)?.image&&($('researchToggle').checked||chat.model==='research'||!!prefs.autoTools&&/^(?:search (?:the web|online|for)|look up|research|find (?:sources|recent news))\b/i.test(messages.at(-1)?.content||''));
     const image=imageForChat?.chat===chat.id?imageForChat.data:undefined;
     if(chat.messages.at(-2)?.image&&!image)throw Error('Attach the image again to retry. Image bytes are not saved in history.');
     const requestBody={model:chat.model,instructions:[prefs.instructions,personalityInstructions[prefs.personality]].filter(Boolean).join('\n').slice(0,1200),memory,messages,research:useResearch,external:!image&&!!prefs.external,format:$('jsonMode').checked?'json':'text',verify:!!chat.messages.at(-2)?.verify,image};

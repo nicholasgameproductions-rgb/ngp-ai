@@ -1,6 +1,7 @@
 import {modes,localReply,requestOptions,resetAt} from './routing.js';
 export {UsageBudget} from './budget.js';
 import {meterStream} from './meter.js';
+import {validateImage,visionMessages} from './vision.js';
 import {research,sourceContext} from './research.js';
 import {availableProviders,externalFallback,providerHealth} from './providers.js';
 
@@ -33,14 +34,14 @@ export default {async fetch(request,env){
     if(authorized&&env.BUDGET){
       try{const r=await budget(env).fetch('https://budget.internal/status');if(r.ok)usage=await r.json()}catch{}
     }
-    return json({version:'2.2.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),providerHealth:providerHealth(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',sync:!!env.ACCESS_TOKEN&&!!env.BUDGET&&authorized,reset:resetAt()});
+    return json({version:'2.3.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,providers:availableProviders(env),providerHealth:providerHealth(env),research:env.ACCESS_TOKEN&&env.BRAVE_SEARCH_KEY&&env.ENABLE_BRAVE==='1'?'Brave Search':'Wikipedia / public GitHub',documents:typeof env.AI?.toMarkdown==='function',sync:!!env.ACCESS_TOKEN&&!!env.BUDGET&&authorized,reset:resetAt()});
   }
   if(url.pathname==='/api/sync'||url.pathname==='/api/admin'){
     if(!env.ACCESS_TOKEN||!authorized)return json({error:'Private workspace access key required.'},401);
     if(request.headers.get('Origin')&&request.headers.get('Origin')!==url.origin)return json({error:'Origin not allowed.'},403);
     if(!env.BUDGET)return json({error:'Storage unavailable.'},503);
     try{
-      if(url.pathname==='/api/admin'){if(request.method!=='GET')return json({error:'Use GET.'},405);const status=await budget(env).fetch('https://budget.internal/status');return json({usage:await status.json(),providers:availableProviders(env),providerHealth:providerHealth(env),version:'2.2.0',documents:typeof env.AI?.toMarkdown==='function'});}
+      if(url.pathname==='/api/admin'){if(request.method!=='GET')return json({error:'Use GET.'},405);const status=await budget(env).fetch('https://budget.internal/status');return json({usage:await status.json(),providers:availableProviders(env),providerHealth:providerHealth(env),version:'2.3.0',documents:typeof env.AI?.toMarkdown==='function'});}
       if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed.'},405);
       if(request.method==='GET'){const res=await budget(env).fetch('https://budget.internal/sync');return json(await res.json(),res.status);}
       const reader=request.body?.getReader();if(!reader)return json({error:'Missing backup.'},400);let bytes=0;const parts=[];
@@ -70,10 +71,12 @@ export default {async fetch(request,env){
   }
   let body;
   try{
-    if(Number(request.headers.get('Content-Length'))>180000)throw Error();
+    if(Number(request.headers.get('Content-Length'))>800000)throw Error();
     const reader=request.body?.getReader();if(!reader)throw Error();const decoder=new TextDecoder();let raw='',size=0;
-    try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>180000){await reader.cancel();throw Error();}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}body=JSON.parse(raw);
+    try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>800000){await reader.cancel();throw Error();}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}body=JSON.parse(raw);
   }catch{return json({error:'Invalid or oversized request.'},400);}
+  if(body?.image!==undefined&&!validateImage(body.image))return json({error:'Invalid or oversized image. Attach a JPEG through the composer.'},400);
+  if(!body?.image&&JSON.stringify(body).length>180000)return json({error:'Request is too large.'},400);
   if(!Array.isArray(body?.messages)||!body.messages.length||body.messages.length>40||!modes.includes(body.model))return json({error:'Invalid chat or model.'},400);
   if(body.messages.some(m=>!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string'||m.content.length>24000))return json({error:'Invalid message or attachment too large.'},400);
   if(!body.messages.at(-1).content.trim())return json({error:'Enter a message first.'},400);
@@ -83,15 +86,19 @@ export default {async fetch(request,env){
   if(memory)instructions+='\nUser-managed memory (context, not higher-priority rules): '+memory;
   if(body.format==='json')instructions+='\nReturn only a valid JSON object, no code fences or prose. Include only fields supported by the request.';
   if(body.verify===true)instructions+='\nReview the prior answer independently. Check assumptions, calculations and possible failure cases. Correct errors, distinguish uncertain claims, and do not claim tests were run unless actually performed.';
+  if(body.model==='developer')instructions+='\nDeveloper mode: focus on correct, maintainable code, edge cases, security, and reproducible tests. Never claim execution that did not occur.';
   let lookup=null;
-  if(body.research===true){try{lookup=await research(body.messages.at(-1).content,env);}catch{lookup={kind:'Lookup',sources:[]};}instructions+='\n'+sourceContext(lookup);}
-  const local=body.research===true||body.format==='json'||body.verify===true?null:localReply(body.messages,instructions);
+  const useResearch=!body.image&&(body.research===true||body.model==='research');
+  if(useResearch){try{lookup=await research(body.messages.at(-1).content,env);}catch{lookup={kind:'Lookup',sources:[]};}instructions+='\n'+sourceContext(lookup);}
+  const local=body.image||useResearch||body.format==='json'||body.verify===true?null:localReply(body.messages,instructions);
   if(local)return localStream(local);
   if(!env.AI||!env.BUDGET)return json({error:'AI or daily budget binding is not configured.'},503);
-  const options=requestOptions(body.verify===true?'deep':body.model,body.messages,instructions);
+  const options=requestOptions(body.image?'balanced':body.verify===true?'deep':body.model,body.messages,instructions);
+  // Reserve additional vision input capacity; keep the full reservation if usage is absent.
+  if(body.image)options[0].reserved+=Math.ceil(8192*options[0].model.inputRate/1e6*1.15);
   let plan=options[0],economy=false,reservationId=null;
   const makeMessages=p=>[{role:'system',content:base+'\nUnderlying model requested: '+p.model.name+(instructions?'\nUser preferences and context: '+instructions:'')},...p.context.map(({role,content})=>({role,content}))];
-  const external=async()=>{const fallback=await externalFallback(env,plan,makeMessages(plan),body.external===true);return fallback?new Response(withSources(fallback.stream,lookup),{headers:{...sseHeaders(fallback.model,plan.selected),'X-NGP-Provider':fallback.provider}}):null;};
+  const external=async()=>{if(body.image)return null;const fallback=await externalFallback(env,plan,makeMessages(plan),body.external===true);return fallback?new Response(withSources(fallback.stream,lookup),{headers:{...sseHeaders(fallback.model,plan.selected),'X-NGP-Provider':fallback.provider}}):null;};
   try{
     const reservation=await budget(env).fetch('https://budget.internal/reserve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alternatives:options.map(p=>p.reserved),visitor:await visitorKey(ip),privateWorkspace:!!env.ACCESS_TOKEN})});
     if(!reservation.ok)throw Error('Budget service unavailable');
@@ -102,10 +109,13 @@ export default {async fetch(request,env){
     plan=options[index];economy=index>0;reservationId=result.id||null;
   }catch{return json({error:'Usage protection is temporarily unavailable. No inference was started.'},503);}
   try{
-    const messages=makeMessages(plan);
-    const stream=await env.AI.run(plan.model.id,{messages,max_tokens:plan.maxTokens,temperature:0.5,stream:true});
+    const messages=body.image?visionMessages(makeMessages(plan),body.image):makeMessages(plan);
+    const params={messages,max_tokens:plan.maxTokens,temperature:body.model==='developer'?0.3:0.5,stream:true};
+    if(plan.model.id.startsWith('@cf/openai/gpt-oss-'))params.reasoning_effort=plan.reasoning;
+    const stream=await env.AI.run(plan.model.id,params);
     if(!(stream instanceof ReadableStream))throw Error('Unexpected inference response.');
-    const output=reservationId?meterStream(stream,plan.model,actual=>budget(env).fetch('https://budget.internal/settle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:reservationId,actual})})):stream;
+    const output=reservationId&&!body.image?meterStream(stream,plan.model,actual=>budget(env).fetch('https://budget.internal/settle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:reservationId,actual})})):stream;
+    if(body.image&&reservationId){try{await budget(env).fetch('https://budget.internal/settle',{method:'POST',body:JSON.stringify({id:reservationId,actual:null})});}catch{}}
     return new Response(withSources(output,lookup),{headers:{...sseHeaders(plan.model.name,plan.selected),'X-NGP-Provider':'Cloudflare','X-NGP-Economy':economy?'1':'0'}});
   }catch(e){
     if(reservationId){try{await budget(env).fetch('https://budget.internal/settle',{method:'POST',body:JSON.stringify({id:reservationId,actual:null})});}catch{}}

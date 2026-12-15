@@ -32,6 +32,14 @@ try{
   await page.locator('#send').click();
   await page.locator('#messages').getByText('Test answer',{exact:true}).waitFor();
   await page.locator('#messages .katex').waitFor();
+  await page.keyboard.press('Control+k');
+  await page.locator('#palette').waitFor();
+  await page.locator('#commandSearch').fill('Saved prompts');
+  await page.locator('#commandSearch').press('Enter');
+  await page.locator('#promptLibrary').waitFor();
+  await page.locator('#promptName').fill('Example prompt');await page.locator('#promptText').fill('Explain this clearly.');await page.locator('#savePrompt').click();
+  await page.locator('#promptResults').getByRole('button',{name:'Example prompt'}).click();
+  assert.equal(await page.locator('#prompt').inputValue(),'Explain this clearly.');
   await page.locator('#settings').click();
   await page.locator('#prefs').waitFor();
   await page.locator('#prefs').getByRole('button',{name:'Done',exact:true}).click();
