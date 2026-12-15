@@ -1,10 +1,11 @@
 let renderMarkdown=null;
 import('./vendor/format.js').then(m=>{renderMarkdown=m.renderMarkdown;if(current){renderedCount=-1;render();}}).catch(()=>{});
 import {readSSE} from './stream.js';
+import {cpuStatus,setCPUEnabled} from './cpu-safety.js';
 import {isLocal,localModes,generateLocal,releaseLocal,probeGPU} from './local-chat.js';
 const $=id=>document.getElementById(id), read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}, write=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{$('notice').textContent='Browser storage is full; changes may not persist.'}};
 let chats=read('ngp.chats',[]), prefs=read('ngp.prefs',{theme:'system',instructions:''}), current=null, temporary=false, running=null, attachment=null;
-const create=()=>({id:crypto.randomUUID(),title:'New conversation',messages:[],model:prefs.defaultModel||'auto',updated:Date.now()});
+const create=()=>({id:crypto.randomUUID(),title:'New conversation',messages:[],model:isLocal(prefs.defaultModel)?'auto':prefs.defaultModel||'auto',updated:Date.now()});
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 function persist(){if(!temporary&&current&&!current.messages.length){chats=chats.filter(c=>c.id!==current.id);write('ngp.chats',chats)}if(!temporary&&current?.messages.length){current.updated=Date.now();const i=chats.findIndex(c=>c.id===current.id);if(i<0)chats.unshift(current);else chats[i]=current;write('ngp.chats',chats)} history()}
 const mobile=matchMedia('(max-width: 760px)');
@@ -57,7 +58,7 @@ function history(){
   }
 }
 
-function switchChat(){ $('model').value=current.model||'auto';if(!$('model').value)$('model').value='auto';renderedCount=-1;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary chat':'Temporary chat';$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value='';attachment=null;showAttachment();render();history();setModel();if(mobile.matches)setSidebar(false);$('prompt').focus() }
+function switchChat(){ $('model').value=current.model==='local-cpu'&&!cpuStatus().allowed?'auto':current.model||'auto';if(!$('model').value)$('model').value='auto';renderedCount=-1;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary chat':'Temporary chat';$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value='';attachment=null;showAttachment();render();history();setModel();if(mobile.matches)setSidebar(false);$('prompt').focus() }
 function newChat(temp=false){if(running)return;temporary=temp;current=create();switchChat()}
 function markdown(parent,source){
   // Model HTML is disabled by the Markdown parser; KaTeX is rendered with trust off.
@@ -137,7 +138,7 @@ function render(){
   if(atBottom||changedChat)viewport.scrollTop=viewport.scrollHeight;
 }
 
-function setModel(){current.model=$('model').value;if(!isLocal(current.model))releaseLocal();$('localNote').hidden=!isLocal(current.model);$('localNote').textContent=current.model==='local-cpu'?'CPU inference · No cloud quota. The first run downloads a model.':'On-device AI · No cloud quota. Model download required.';$('modeNote').textContent=isLocal(current.model)?localModes[current.model].name:current.model==='auto'?'Auto model selection':current.model==='deep'?'GPT-OSS 120B':current.model==='economy'?'Granite 4.0 Micro':'GPT-OSS 20B';if(current.messages.length)persist()}
+function setModel(){current.model=$('model').value;if(!isLocal(current.model))releaseLocal();$('localNote').hidden=!isLocal(current.model);$('localNote').textContent=current.model==='local-cpu'?'Experimental CPU inference · Short replies only. No cloud quota.':'On-device AI · No cloud quota. Model download required.';$('modeNote').textContent=isLocal(current.model)?localModes[current.model].name:current.model==='auto'?'Auto model selection':current.model==='deep'?'GPT-OSS 120B':current.model==='economy'?'Granite 4.0 Micro':'GPT-OSS 20B';if(current.messages.length)persist()}
 function showAttachment(){const box=$('attachment');box.replaceChildren();if(attachment){const b=el('button','Remove '+attachment.name);b.type='button';b.onclick=()=>{attachment=null;showAttachment();$('attach').focus()};box.append(b)}}
 async function generate(){
   if(running)return;
@@ -201,9 +202,9 @@ async function generate(){
 
 $('composer').onsubmit=e=>{e.preventDefault();if(running)return;const v=$('prompt').value.trim();if(!v&&!attachment){if(current.messages.at(-1)?.role==='user')generate();return}const display=v+(attachment?'\n[Attached: '+attachment.name+']':''), content=v+(attachment?'\n\nAttached text file ('+attachment.name+'):\n'+attachment.text:'');if(content.length>24000){$('notice').textContent='Message is too large.';return}if(!current.messages.length)current.title=(v||attachment.name).slice(0,55);if(current.messages.at(-1)?.role==='user'&&!confirm('Replace the unanswered message?'))return;if(current.messages.at(-1)?.role==='user')current.messages.pop();current.messages.push({role:'user',content,display});$('prompt').value='';$('prompt').style.height='';attachment=null;showAttachment();persist();generate()};
 $('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}};$('prompt').oninput=()=>{$('prompt').style.height='auto';$('prompt').style.height=Math.min($('prompt').scrollHeight,180)+'px'};
-$('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;write('ngp.prefs',prefs);setModel();if(isLocal(current.model))checkDevice();};$('temp').onclick=()=>{if(temporary&&current.messages.length&&!confirm('Leave this temporary chat? It will not be saved.'))return;newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;if(f.size>20000){$('notice').textContent='Text attachments must be under 20 KB.';return}try{const text=await f.text();if(text.includes('\0'))throw Error('Binary file');attachment={name:f.name,text};showAttachment()}catch{$('notice').textContent='Could not read the file as text.';}};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus()});
+$('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;if(isLocal(prefs.defaultModel))prefs.defaultModel='auto';write('ngp.prefs',prefs);setModel();if(isLocal(current.model))checkDevice();};$('temp').onclick=()=>{if(temporary&&current.messages.length&&!confirm('Leave this temporary chat? It will not be saved.'))return;newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;if(f.size>20000){$('notice').textContent='Text attachments must be under 20 KB.';return}try{const text=await f.text();if(text.includes('\0'))throw Error('Binary file');attachment={name:f.name,text};showAttachment()}catch{$('notice').textContent='Could not read the file as text.';}};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus()});
 $('export').onclick=()=>{if(!current.messages.length)return;const data=new Blob([current.messages.map(m=>'## '+(m.role==='user'?'You':'NGP AI')+'\n\n'+m.content).join('\n\n')],{type:'text/markdown'}),url=URL.createObjectURL(data),a=el('a');a.href=url;a.download='ngp-conversation.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-function theme(){document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('instructions').value=prefs.instructions||'';$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=sessionStorage.getItem('ngp.access')||'';$('prefs').showModal();refreshStatus();checkDevice()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,instructions:$('instructions').value,largeText:$('largeText').checked,contrast:$('contrast').checked};write('ngp.prefs',prefs);sessionStorage.setItem('ngp.access',$('access').value);theme();refreshStatus()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){chats=[];write('ngp.chats',chats);newChat()}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches);newChat();$('prompt').blur();refreshStatus(true);if(isLocal(current.model))checkDevice();
+function theme(){document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('instructions').value=prefs.instructions||'';$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=sessionStorage.getItem('ngp.access')||'';$('prefs').showModal();refreshStatus();checkDevice()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,instructions:$('instructions').value,largeText:$('largeText').checked,contrast:$('contrast').checked};write('ngp.prefs',prefs);sessionStorage.setItem('ngp.access',$('access').value);theme();refreshStatus()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){chats=[];write('ngp.chats',chats);newChat()}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches);newChat();$('prompt').blur();refreshStatus(true);updateCPUControls();if(isLocal(current.model))checkDevice();
 async function refreshStatus(initial=false){
   try{
     const key=sessionStorage.getItem('ngp.access');
@@ -223,17 +224,35 @@ async function checkDevice(){
   $('deviceStatus').textContent='Checking browser compatibility…';
   const adapter=await probeGPU();
   const wasm=typeof WebAssembly!=='undefined';
-  $('deviceStatus').textContent=adapter?'WebGPU available. GPU models still need sufficient memory.':wasm?'WebGPU unavailable. CPU mode works without WebGPU, subject to memory and model downloads.':'Local inference unavailable. Use a cloud model.';
+  $('deviceStatus').textContent=adapter?'WebGPU available. GPU models still need sufficient memory.':'WebGPU unavailable. Use a cloud model for normal chatting.';
   for(const option of $('model').options){
     if(option.value==='local-light'||option.value==='local-smart'){
       option.disabled=!adapter&&option.value!==current.model;
       option.title=adapter?'':'WebGPU unavailable on this device';
     }
   }
-  $('model').querySelector('option[value="local-cpu"]').disabled=!wasm&&current.model!=='local-cpu';
-  if(!adapter&&isLocal(current.model)&&current.model!=='local-cpu')$('localNote').textContent='WebGPU unavailable. This model will offer CPU mode instead.';
+  updateCPUControls();
+  if(!adapter&&isLocal(current.model)&&current.model!=='local-cpu')$('localNote').textContent='WebGPU unavailable. Choose a cloud model; automatic CPU fallback is disabled.';
 }
 window.addEventListener('pagehide',()=>{running?.abort();releaseLocal();});
 
 window.addEventListener('offline',()=>{if(!isLocal(current.model))$('notice').textContent='You are offline. Saved chats are still available.';});
 window.addEventListener('online',()=>{if($('notice').textContent.startsWith('You are offline'))$('notice').textContent='';refreshStatus();});
+
+function updateCPUControls(){
+  const status=cpuStatus();
+  $('cpuStatus').textContent=status.reason;
+  $('enableCPU').disabled=!status.canEnable||!!running;
+  $('enableCPU').checked=status.allowed;
+  const option=$('model').querySelector('option[value="local-cpu"]');
+  option.disabled=!status.allowed;
+  if(current?.model==='local-cpu'&&!status.allowed&&!running){
+    $('model').value='auto';setModel();
+  }
+}
+$('enableCPU').onchange=()=>{
+  if($('enableCPU').checked&&!confirm('Experimental CPU mode can still crash the browser. Enable it only on a device with sufficient free memory?')){$('enableCPU').checked=false;return;}
+  setCPUEnabled($('enableCPU').checked);
+  if(!$('enableCPU').checked&&!running)releaseLocal();
+  updateCPUControls();
+};

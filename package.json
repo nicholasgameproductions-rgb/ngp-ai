@@ -1,12 +1,12 @@
 {
   "name": "ngp-ai",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --remote",
     "deploy": "wrangler deploy",
-    "test": "node --check public/app.js && node --check public/local-chat.js && node --check public/cpu-worker.js && node --test",
+    "test": "node --check public/app.js && node --check public/local-chat.js && node --check public/cpu-worker.js && node --check public/cpu-safety.js && node --test",
     "build": "node scripts/build.mjs"
   },
   "devDependencies": {

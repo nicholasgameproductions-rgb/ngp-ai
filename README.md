@@ -88,3 +88,7 @@ Settings reports WebGPU availability. GPU modes offer a CPU fallback if the adap
 ### Reliability and checks
 
 Auto now reserves Granite 4.0 Micro as its compact cloud alternative. The economy model is less capable than the 120B model but uses fewer neurons. The rates used by the estimator are listed in the Workers AI pricing documentation. Settings shows the backend release, device compatibility and estimated usage. The frontend keeps saved chats available when cloud inference is unavailable. The asset build rejects any file larger than Cloudflare's 25 MiB limit. The ONNX CPU model is pinned to the published model revision. `npm test` checks frontend element references and model selection in addition to the routing, stream, budget and renderer tests. Tests use mocked inference; they do not consume the free model allowance or verify live model quality.
+
+### CPU crash recovery (v1.7.1)
+
+CPU mode is experimental and disabled by default. It is available only with an explicit opt-in and a browser-reported 8 GB of device memory. The older 512 MB Qwen CPU model has been replaced by the 181 MB quantized SmolLM2 135M model, with short output and context limits. Automatic GPU-to-CPU fallback is removed. An interrupted CPU session leaves a recovery marker; the next launch selects cloud Auto rather than automatically trying the CPU again. CPU memory is released after each handled generation. Browser or OS out-of-memory failures cannot be guaranteed preventable; cloud Auto or Granite is recommended on low-memory Chromebooks.

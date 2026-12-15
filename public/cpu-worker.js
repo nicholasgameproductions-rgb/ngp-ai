@@ -1,5 +1,5 @@
 // Loaded only for CPU mode. Run inference off the UI thread.
-const MODEL='onnx-community/Qwen2.5-0.5B-Instruct';
+const MODEL='onnx-community/SmolLM2-135M-Instruct-ONNX';
 const DIST=new URL('./vendor/cpu/',self.location.href).href;
 let generator=null, library=null, busy=false;
 self.onmessage=async ({data})=>{
@@ -17,7 +17,7 @@ self.onmessage=async ({data})=>{
     }
     if(!generator){
       generator=await library.pipeline('text-generation',MODEL,{
-        device:'wasm',dtype:'q8',revision:'516c8d0',
+        device:'wasm',dtype:'q4',revision:'b8a5c0f',
         progress_callback:p=>{
           if(p.status==='progress'&&Number.isFinite(p.progress)){
             self.postMessage({type:'progress',text:'Downloading CPU model · '+Math.round(p.progress)+'%'});
@@ -28,7 +28,7 @@ self.onmessage=async ({data})=>{
       });
     }
     self.postMessage({type:'progress',text:'Generating on your CPU…'});
-    const limit=512;let emitted='',tokens=0;
+    const limit=128;let emitted='',tokens=0;
     const streamer=new library.TextStreamer(generator.tokenizer,{
       skip_prompt:true,skip_special_tokens:true,
       callback_function:text=>{emitted+=text;self.postMessage({type:'delta',text});},

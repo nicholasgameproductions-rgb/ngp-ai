@@ -24,7 +24,7 @@ export default {async fetch(request,env){
     if(authorized&&env.BUDGET){
       try{const r=await budget(env).fetch('https://budget.internal/status');if(r.ok)usage=await r.json()}catch{}
     }
-    return json({version:'1.7.0',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,reset:resetAt()});
+    return json({version:'1.7.1',ready:!!env.AI&&!!env.BUDGET,locked:!!env.ACCESS_TOKEN,models:modes,usage,reset:resetAt()});
   }
   if(url.pathname!=='/api/chat')return json({error:'Not found.'},404);
   if(request.method!=='POST')return json({error:'Use POST.'},405);
