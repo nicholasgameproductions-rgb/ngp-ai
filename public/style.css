@@ -216,3 +216,16 @@ button,input,select,.research-toggle{transition:background-color .12s,border-col
 @media(max-width:480px){#paletteOpen{display:none}.composebar{flex-wrap:wrap}}
 @media(max-width:760px){body.comfortable aside{width:min(280px,88vw)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+
+/* Shared allowance: compact, quiet, readable at a glance. */
+.usage-corner{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--muted);font-size:.75em;padding:5px 7px;min-height:32px;font-variant-numeric:tabular-nums}
+.usage-track{display:block;width:26px;height:4px;overflow:hidden;border-radius:3px;background:var(--line)}
+#usageFill{display:block;height:100%;width:0;background:#91bda5;border-radius:inherit}
+.usage-corner[data-level=low] #usageFill{background:#d2aa62}
+.usage-corner[data-level=critical] #usageFill{background:var(--danger)}
+.usage-corner[data-level=unknown] .usage-track{opacity:.45}
+body.light #usageFill{background:#397858}
+body.light .usage-corner[data-level=low] #usageFill{background:#986b21}
+body.light .usage-corner[data-level=critical] #usageFill{background:var(--danger)}
+@media(max-width:480px){.usage-track,.usage-word{display:none}.usage-corner{padding:4px;font-size:.73em}}
+@media(pointer:coarse){.usage-corner{min-height:44px}}

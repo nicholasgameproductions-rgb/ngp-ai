@@ -11,6 +11,7 @@ const $=id=>document.getElementById(id), read=(key,fallback)=>{try{return JSON.p
 let chats=read('ngp.chats',[]), prefs=read('ngp.prefs',{theme:'system',instructions:''}), current=null, temporary=false, running=null, attachment=null;
 if(!Array.isArray(chats))chats=[];if(!prefs||typeof prefs!=='object')prefs={theme:'system'};
 let cache=new Map();
+let usageRequest=0;
 const create=()=>({id:crypto.randomUUID(),title:'New conversation',messages:[],model:normalizeModel(prefs.defaultModel),updated:Date.now()});
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 function persist(){if(!temporary&&current&&!current.messages.length){chats=chats.filter(c=>c.id!==current.id);write('ngp.chats',chats)}if(!temporary&&current?.messages.length){current.updated=Date.now();const i=chats.findIndex(c=>c.id===current.id);if(i<0)chats.unshift(current);else chats[i]=current;write('ngp.chats',chats)} history()}
@@ -130,6 +131,7 @@ function render(){
         copy.onclick=async()=>{try{await navigator.clipboard.writeText(m.content);announce('Response copied.');copy.textContent='Copied'}catch{$('notice').textContent='Clipboard unavailable.'}};
         actions.append(copy);
         const extras=el('details',undefined,'message-menu');const summary=el('summary','More');summary.setAttribute('aria-label','More response actions');extras.append(summary);const extraActions=el('div',undefined,'message-menu-items');extras.append(extraActions);const branch=el('button','Branch chat');branch.onclick=()=>{if(temporary){$('notice').textContent='Temporary chats cannot be branched into saved chats.';return;}const fork={...create(),title:current.title+' (branch)',messages:structuredClone(current.messages.slice(0,i+1)),model:current.model,folder:current.folder||''};current=fork;switchChat();persist();};extraActions.append(branch);
+        const connectShare=el('button','Share to Connect');connectShare.onclick=()=>shareToConnect(m.content);extraActions.append(connectShare);
         const work=el('button','Open workspace');work.onclick=()=>openWorkspace(m.content);extraActions.append(work);actions.append(extras);
         if('speechSynthesis' in window){const speak=el('button','Read aloud');speak.onclick=()=>readAloud(m.content,speak);extraActions.append(speak);}
         if(m.json){const save=el('button','Download JSON');save.onclick=()=>downloadFile('ngp-result.json',m.content,'application/json');actions.append(save);}
@@ -234,7 +236,7 @@ async function generate(){
     const restore=document.activeElement===$('stop');
     running=null;$('send').hidden=false;$('stop').hidden=true;$('model').disabled=false;
     $('newChat').disabled=false;$('temp').disabled=false;
-    render();persist();
+    render();persist();void refreshStatus();
     if(!$('notice').textContent)announce('Response ready.');
     if(restore)$('prompt').focus();
   }
@@ -276,18 +278,20 @@ document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt')
 $('export').onclick=()=>{if(!current.messages.length)return;const data=new Blob([current.messages.map(m=>'## '+(m.role==='user'?'You':'NGP AI')+'\n\n'+m.content).join('\n\n')],{type:'text/markdown'}),url=URL.createObjectURL(data),a=el('a');a.href=url;a.download='ngp-conversation.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 function theme(){document.body.dataset.accent=['neutral','blue','rose','green'].includes(prefs.accent)?prefs.accent:'neutral';document.body.classList.toggle('comfortable',prefs.density==='comfortable');document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('density').value=prefs.density||'compact';$('accent').value=prefs.accent||'neutral';$('autoSidebar').checked=!!prefs.autoSidebar;$('personality').value=prefs.personality||'default';$('autoTools').checked=!!prefs.autoTools;$('instructions').value=prefs.instructions||'';$('memory').value=prefs.memory||'';$('autoContinue').checked=prefs.autoContinue!==false;$('privateCache').checked=!!prefs.cache;$('external').checked=!!prefs.external;$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=sessionStorage.getItem('ngp.access')||'';$('prefs').showModal();refreshStatus()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,density:$('density').value,accent:$('accent').value,autoSidebar:$('autoSidebar').checked,personality:$('personality').value,autoTools:$('autoTools').checked,instructions:$('instructions').value,memory:$('memory').value,autoContinue:$('autoContinue').checked,cache:$('privateCache').checked,external:$('external').checked,largeText:$('largeText').checked,contrast:$('contrast').checked};if(!prefs.cache)cache.clear();write('ngp.prefs',prefs);if(sessionStorage.getItem('ngp.access')!==$('access').value)cache.clear();sessionStorage.setItem('ngp.access',$('access').value);theme();refreshStatus()};$('density').onchange=()=>{prefs.density=$('density').value;theme()};$('accent').onchange=()=>{prefs.accent=$('accent').value;theme()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){chats=[];cache.clear();write('ngp.chats',chats);newChat()}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches&&!prefs.autoSidebar);newChat();$('prompt').blur();refreshStatus(true);
 async function refreshStatus(initial=false){
+  const requestId=++usageRequest;
   try{
     const key=sessionStorage.getItem('ngp.access');
     const res=await fetch('/api/status',{headers:key?{Authorization:'Bearer '+key}:{}});
     if(!res.ok)throw Error();
-    const s=await res.json();
+    const s=await res.json();if(requestId!==usageRequest)return;
+    updateUsageCorner(s.usage,s.locked);
     $('releaseStatus').textContent=s.version?'Server v'+s.version:'Server online';$('providerStatus').textContent='Configured providers: '+(s.providers||['Cloudflare']).join(', ')+' · Lookup: '+(s.research||'Unavailable');$('hubAccount').textContent=s.account?'Signed in as @'+s.account.username:s.hubEnabled?'NGP Hub account not linked':'NGP Hub account linking unavailable';$('hubLogin').hidden=!s.hubEnabled||!!s.account;$('hubLogout').hidden=!s.account;$('syncState').textContent=s.sync?(s.syncScope==='account'?'Your account’s encrypted backup is available.':'Private workspace encrypted backup available.'):'Sign in with NGP Hub or enter the private workspace key.';$('syncUpload').disabled=!s.sync;$('syncRestore').disabled=!s.sync;$('adminOpen').disabled=!(s.admin??s.sync);
     $('usageStatus').textContent=s.usage
       ?Math.max(0,Math.round(100*(1-s.usage.reserved/s.usage.limit)))+'% of estimated workspace budget remaining. Resets daily at '+new Date(s.usage.reset).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' local time.'
       :s.locked?'Enter your access key to view the budget.':'Usage estimate unavailable.';
     if(initial&&!s.ready)$('notice').textContent='AI or usage protection is not configured.';
     else if(initial&&s.locked&&!key)$('notice').textContent='This workspace requires an access key. Open Settings.';
-  }catch{$('usageStatus').textContent='Backend status unavailable.';if(initial)$('notice').textContent='Cloud backend unavailable. Saved chats are still available.';}
+  }catch{if(requestId!==usageRequest)return;updateUsageCorner(null,false);$('usageStatus').textContent='Backend status unavailable.';if(initial)$('notice').textContent='Cloud backend unavailable. Saved chats are still available.';}
 }
 
 window.addEventListener('pagehide',()=>running?.abort());
@@ -422,3 +426,42 @@ $('hubLogin').onclick=()=>{if(running)return;if($('prompt').value&&!confirm('Sig
 $('hubLogout').onclick=async()=>{try{const response=await fetch('/api/oauth/ngp/logout',{method:'POST'});if(!response.ok)throw Error('Could not sign out.');cache.clear();await refreshStatus();}catch(e){$('hubAccount').textContent=e.message;}};
 const hubResult=new URL(location.href).searchParams.get('ngp');
 if(hubResult){const clean=new URL(location.href);clean.searchParams.delete('ngp');window.history.replaceState(null,'',clean.href);$('notice').textContent=hubResult==='linked'?'NGP Hub account linked. Open Settings to manage your encrypted backup.':'NGP Hub sign-in was not completed. Try again from Settings.';}
+
+function updateUsageCorner(usage,locked){
+  const button=$('usageCorner'),fill=$('usageFill'),label=$('usagePercent');
+  const valid=usage&&Number.isFinite(usage.limit)&&usage.limit>0&&Number.isFinite(usage.reserved)&&usage.reserved>=0;
+  if(!valid){label.textContent='—';fill.style.width='0%';button.dataset.level='unknown';button.title=locked?'Enter the workspace key to view shared usage':'Shared usage unavailable';button.setAttribute('aria-label',button.title);return;}
+  const percent=Math.max(0,Math.min(100,100*(1-usage.reserved/usage.limit)));
+  const display=percent>0&&percent<1?'<1%':Math.floor(percent)+'%';
+  label.textContent=display;fill.style.width=percent+'%';button.dataset.level=percent<=10?'critical':percent<=25?'low':'normal';
+  const reset=new Date(usage.reset);
+  button.title='Site-wide estimated daily AI allowance: '+Math.round(usage.reserved).toLocaleString()+' / '+usage.limit.toLocaleString()+' neurons used'+(Number.isFinite(reset.getTime())?' · Resets '+reset.toLocaleString():'');
+  button.setAttribute('aria-label','Site-wide daily AI allowance: '+display+' remaining. Click for details.');
+}
+$('usageCorner').onclick=()=>{
+  if($('prefs').open)return;
+  $('settings').click();
+  const details=$('usageStatus').closest('details');
+  if(details)details.open=true;
+  $('usageStatus').scrollIntoView({block:'nearest'});
+};
+// A single low-frequency poll while visible; no model inference is involved.
+setInterval(()=>{if(!document.hidden&&navigator.onLine)void refreshStatus();},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.onLine)void refreshStatus();});
+
+function shareToConnect(text){
+  if(temporary){$('notice').textContent='Temporary chat responses are not shared through Connect.';return;}
+  if(text.length>2000){if(confirm('Connect messages are limited to 2,000 characters. Download this response instead?'))downloadFile('ngp-response.md',text,'text/markdown');return;}
+  if(!confirm('Share this response as an unsent draft with NGP Connect? Review the contents first.'))return;
+  const target=window.open('https://chat.nicholasgp.lol/?from=ngp-ai','_blank');
+  if(!target){$('notice').textContent='Popup blocked. Copy the answer into Connect.';return;}
+  let sent=false;const origin='https://chat.nicholasgp.lol';
+  const cleanup=()=>{clearTimeout(timer);window.removeEventListener('message',receive);};
+  const receive=e=>{
+    if(e.origin!==origin||e.source!==target)return;
+    if(e.data?.type==='ngp-connect-ready'&&!sent){sent=true;target.postMessage({type:'ngp-ai-draft',text},origin);}
+    if(e.data?.type==='ngp-ai-received'&&sent){cleanup();$('notice').textContent='Draft received in Connect. Choose a conversation and insert it from Composer options.';}
+  };
+  const timer=setTimeout(()=>{cleanup();$('notice').textContent='Connect draft transfer was not confirmed. Copy manually if needed.';},12000);
+  window.addEventListener('message',receive);
+}

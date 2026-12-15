@@ -67,3 +67,7 @@ Smart selects low/medium/high GPT-OSS reasoning effort. Developer uses the 120B 
 ### NGP Hub sign-in
 
 Dedicated proof-bound authorization at the canonical AI and Hub domains shares only an AI-specific subject and username, never the account password. Account backups use isolated storage and encryption. The eight-hour host-only session does not grant admin access or override the private workspace access key. Both workers must deploy the matching routes. Backups are manual; local browser chats are not automatically separated by account, so use separate browser profiles on shared devices. AI sessions expire independently of Hub logout.
+
+### Site-wide allowance
+
+The top-right meter displays the remaining estimated daily workspace allowance from /api/status, not an individual visitor's quota or Cloudflare billing data. It refreshes after replies, when returning to the tab and once per minute while visible. Click it for usage details and the daily reset time. Protected workspaces require the existing access key. Unknown usage is shown as a dash. NGP Connect sharing sends only explicitly approved responses as unsent drafts, subject to the receiving site's deployment and browser popup support.

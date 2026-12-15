@@ -8,9 +8,9 @@
   <title>NGP AI</title>
   <link rel="icon" href="/mark.svg">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/style.css?v=2.3.1">
+  <link rel="stylesheet" href="/style.css?v=2.3.2">
   <link rel="stylesheet" href="/vendor/katex.min.css">
-  <script type="module" src="/app.js?v=2.3.1"></script>
+  <script type="module" src="/app.js?v=2.3.2"></script>
 </head>
 <body>
 <noscript><p style="padding:1rem">NGP AI needs JavaScript to send messages and display replies. Enable it in your browser to use chat.</p></noscript>
@@ -42,6 +42,7 @@
       <span id="headerTitle" class="header-title" aria-hidden="true">New chat</span>
       <div class="model-field"><label for="model" class="sr-only">Model</label><select id="model" title="Choose model"><optgroup label="Cloud AI"><option value="auto">Smart · Auto</option><option value="research">Research</option><option value="developer">Developer</option><option value="economy">Granite · Economy</option><option value="fast">GPT-OSS 20B · Fast</option><option value="deep">GPT-OSS 120B · Advanced</option><option value="balanced">Gemma 4 · Balanced</option><option value="code">GLM 4.7 · Coding</option><option value="expert">Nemotron 120B · Expert</option></optgroup></select></div>
       <div class="spacer"></div>
+      <button id="usageCorner" class="usage-corner" type="button" aria-label="Site-wide daily AI usage" title="Site-wide daily AI usage"><span class="usage-track" aria-hidden="true"><span id="usageFill"></span></span><span id="usagePercent">—</span><span class="usage-word">left</span></button>
       <button id="paletteOpen" type="button" class="subtle icon-only" aria-label="Command palette" title="Command palette (Ctrl+K)"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button>
       <button id="export" class="subtle icon-only" aria-label="Export conversation" title="Export conversation" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></button>
       <button id="temp" class="subtle toggle" aria-pressed="false" title="Start a chat that is not saved locally">Temporary</button>

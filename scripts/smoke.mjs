@@ -28,6 +28,7 @@ try{
   const page=await browser.newPage({viewport:{width:1280,height:800}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+server.address().port);
+  await page.locator('#usagePercent').getByText('99%',{exact:true}).waitFor();
   await page.locator('#prompt').fill('Check the test');
   await page.locator('#send').click();
   await page.locator('#messages').getByText('Test answer',{exact:true}).waitFor();
