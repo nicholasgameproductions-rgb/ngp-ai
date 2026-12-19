@@ -25,7 +25,11 @@ export async function readSSE(stream,onFrame){
       pending+=decoder.decode(value,{stream:!done});
       const lines=pending.split(/\r?\n/);pending=lines.pop()||'';
       for(const l of lines)line(l);
+      if(pending.length>1048576||event.reduce((n,l)=>n+l.length,0)>1048576)throw Error('Inference event is too large.');
       if(done){if(pending)line(pending);dispatch();break}
     }
+  }catch(error){
+    try{await reader.cancel(error);}catch{}
+    throw error;
   }finally{reader.releaseLock()}
 }

@@ -20,7 +20,7 @@ function withSources(stream,result){
   if(!result)return stream;
   const reader=stream.getReader(),prefix=new TextEncoder().encode('data: '+JSON.stringify({ngp_sources:result.sources,ngp_research:result.kind})+'\n\n');
   let first=true;
-  return new ReadableStream({async pull(controller){if(first){first=false;controller.enqueue(prefix);return;}const {done,value}=await reader.read();if(done){controller.close();reader.releaseLock();}else controller.enqueue(value);},cancel(reason){return reader.cancel(reason);}});
+  return new ReadableStream({async pull(controller){if(first){first=false;controller.enqueue(prefix);return;}const {done,value}=await reader.read();if(done){controller.close();reader.releaseLock();}else controller.enqueue(value);},async cancel(reason){try{await reader.cancel(reason);}finally{reader.releaseLock();}}});
 }
 function localStream(text){
   const body='data: '+JSON.stringify({response:text})+'\n\ndata: [DONE]\n\n';
@@ -62,8 +62,8 @@ export default {async fetch(request,env){
   if(buckets.size>10000)buckets.clear();
   let bucket=buckets.get(ip);
   if(!bucket||bucket.until<now)bucket={count:0,until:now+60000};
-  if(++bucket.count>8)return json({error:'Too many requests. Try again in a minute.'},429);
   buckets.set(ip,bucket);
+  if(++bucket.count>8)return json({error:'Too many requests. Try again in a minute.'},429);
   if(url.pathname==='/api/document'){
     if(!env.AI?.toMarkdown)return json({error:'Document conversion is unavailable.'},503);
     const name=(url.searchParams.get('name')||'').slice(0,150);
@@ -93,7 +93,7 @@ export default {async fetch(request,env){
   if(body.verify===true)instructions+='\nReview the prior answer independently. Check assumptions, calculations and possible failure cases. Correct errors, distinguish uncertain claims, and do not claim tests were run unless actually performed.';
   if(body.model==='developer')instructions+='\nDeveloper mode: focus on correct, maintainable code, edge cases, security, and reproducible tests. Never claim execution that did not occur.';
   let lookup=null;
-  const useResearch=!body.image&&(body.research===true||body.model==='research');
+  const useResearch=!body.image&&(body.research===true||(body.model==='research'&&body.research!==false));
   if(useResearch){try{lookup=await research(body.messages.at(-1).content,env);}catch{lookup={kind:'Lookup',sources:[]};}instructions+='\n'+sourceContext(lookup);}
   const local=body.image||useResearch||body.format==='json'||body.verify===true?null:localReply(body.messages,instructions);
   if(local)return localStream(local);

@@ -17,17 +17,40 @@ export function meterStream(stream,model,settle){
       if(obj.choices?.some(c=>c.finish_reason)||obj.type==='response.completed')completed=true;
     }catch{}
   };
-  return stream.pipeThrough(new TransformStream({
-    transform(chunk,controller){
-      controller.enqueue(chunk);
-      if(invalid)return;
-      buffer+=decoder.decode(chunk,{stream:true});
-      if(buffer.length>262144){invalid=true;buffer='';return;}
-      const lines=buffer.split(/\r?\n/);buffer=lines.pop()||'';for(const line of lines)inspect(line);
+  const reader=stream.getReader();
+  let finalized=false,cancelled=false;
+  async function finish(actual){
+    if(finalized)return;
+    finalized=true;
+    try{await settle(actual);}catch{}
+  }
+  return new ReadableStream({
+    async pull(controller){
+      try{
+        const {done,value}=await reader.read();
+        if(cancelled)return;
+        if(done){
+          buffer+=decoder.decode();if(buffer&&!invalid)inspect(buffer);
+          reader.releaseLock();
+          await finish(!invalid&&completed?meteredCost(usage,model):null);
+          if(!cancelled)controller.close();
+          return;
+        }
+        if(!invalid){
+          buffer+=decoder.decode(value,{stream:true});
+          const lines=buffer.split(/\r?\n/);buffer=lines.pop()||'';
+          for(const line of lines)inspect(line);
+          if(buffer.length>262144){invalid=true;buffer='';}
+        }
+        controller.enqueue(value);
+      }catch(error){
+        await finish(null);
+        if(!cancelled)controller.error(error);
+      }
     },
-    async flush(){
-      buffer+=decoder.decode();if(buffer)inspect(buffer);
-      try{await settle(!invalid&&completed?meteredCost(usage,model):null);}catch{}
+    async cancel(reason){
+      cancelled=true;
+      await Promise.allSettled([reader.cancel(reason),finish(null)]);
     }
-  }));
+  });
 }

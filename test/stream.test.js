@@ -11,3 +11,8 @@ test('handles chunk boundaries and CRLF',async()=>{
   const enc=new TextEncoder(),stream=new ReadableStream({start(c){for(const part of ['data: {"res','ponse":"hi"}\r','\n\r\ndata: [DONE]\n\n'])c.enqueue(enc.encode(part));c.close()}});
   const frames=[];await readSSE(stream,x=>frames.push(x));assert.equal(frames[0].text,'hi');assert.equal(frames[1].done,true);
 });
+
+test('frame callback failures cancel the upstream stream',async()=>{
+ let cancelled=false;const stream=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('data: {"error":"bad"}\\n\\n'.replaceAll('\\n','\n')));},cancel(){cancelled=true;}});
+ await assert.rejects(readSSE(stream,()=>{throw Error('bad')}),/bad/);assert.equal(cancelled,true);
+});

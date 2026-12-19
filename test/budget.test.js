@@ -30,3 +30,15 @@ test('reconciliation refunds only once',async()=>{
  const status=await b.fetch(new Request('https://budget.internal/status')).then(r=>r.json());
  assert.equal(status.reserved,20);
 });
+
+test('an oversized preferred estimate still permits a cheaper alternative',async()=>{
+ const map=new Map(),storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),transaction:async cb=>cb(storage)};
+ const b=new UsageBudget({storage});const res=await b.fetch(new Request('https://budget.internal/reserve',{method:'POST',body:JSON.stringify({alternatives:[DAILY_BUDGET+1,10],visitor:'a'.repeat(32),privateWorkspace:true})}));
+ assert.equal(res.status,200);assert.equal((await res.json()).index,1);
+});
+test('stale pending reservations do not prevent new requests from being metered',async()=>{
+ const map=new Map(),storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),transaction:async cb=>cb(storage)};
+ const b=new UsageBudget({storage});const reserve=()=>b.fetch(new Request('https://budget.internal/reserve',{method:'POST',body:JSON.stringify({amount:1,visitor:'a'.repeat(32),privateWorkspace:true})})).then(r=>r.json());
+ for(let i=0;i<65;i++)assert.ok((await reserve()).id);
+ assert.equal(Object.keys(map.get('day').pending).length,64);assert.equal(map.get('day').used,65);
+});

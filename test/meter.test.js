@@ -8,3 +8,10 @@ test('stream forwards original bytes and settles final usage',async()=>{
  assert.equal(result,source);assert.equal(settled,6);
 });
 test('missing usage keeps full reservation',async()=>{let settled=42;await new Response(meterStream(new Blob(['data: [DONE]\n\n']).stream(),models.fast,n=>{settled=n})).text();assert.equal(settled,null);});
+
+test('cancelling a stream settles once without a guessed refund',async()=>{
+ let cancelled=false;const settlements=[];
+ const upstream=new ReadableStream({pull(){},cancel(){cancelled=true;}});
+ const reader=meterStream(upstream,models.fast,n=>settlements.push(n)).getReader();
+ await reader.cancel('stopped');assert.equal(cancelled,true);assert.deepEqual(settlements,[null]);
+});

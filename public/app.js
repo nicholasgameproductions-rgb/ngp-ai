@@ -138,7 +138,7 @@ function render(){
         if(i===current.messages.length-1){
           const verify=el('button','Check answer');verify.onclick=()=>{current.messages.push({role:'user',content:'Independently check your previous answer. Correct mistakes and identify uncertainty.',verify:true});persist();generate();};extraActions.append(verify);
           const regen=el('button','Retry');regen.title='Retry response';regen.setAttribute('aria-label','Retry response');
-          regen.onclick=()=>{current.messages.pop();generate()};actions.append(regen);if(m.incomplete){const next=el('button','Continue response');next.onclick=()=>{current.messages.push({role:'user',content:'Continue from where you left off, without repeating the previous answer.'});persist();generate()};actions.append(next)}
+          regen.onclick=()=>{current.messages.pop();generate(true)};actions.append(regen);if(m.incomplete){const next=el('button','Continue response');next.onclick=()=>{current.messages.push({role:'user',content:'Continue from where you left off, without repeating the previous answer.'});persist();generate()};actions.append(next)}
         }
       }else if(m.role==='user'){
         const edit=el('button','Edit');edit.setAttribute('aria-label','Edit message');
@@ -162,7 +162,7 @@ function render(){
 
 function setModel(){current.model=normalizeModel($('model').value);$('modeNote').textContent=({auto:'Automatic model selection',economy:'Granite 4.0 Micro',fast:'GPT-OSS 20B',deep:'GPT-OSS 120B',balanced:'Gemma 4 26B',code:'GLM 4.7 Flash',expert:'Nemotron 120B',research:'Research',developer:'Developer'})[current.model];if(current.messages.length)persist()}
 function showAttachment(){const box=$('attachment');box.replaceChildren();if(attachment){const b=el('button','Remove '+attachment.name);b.type='button';b.onclick=()=>{attachment=null;showAttachment();$('attach').focus()};box.append(b)}}
-async function generate(){
+async function generate(bypassCache=false){
   if(running)return;
   const chat=current, ctrl=new AbortController(), previousFocus=document.activeElement;
   if(!navigator.onLine){$('notice').textContent='You are offline. Reconnect to send a message.';return;}
@@ -187,17 +187,17 @@ async function generate(){
     const image=imageForChat?.chat===chat.id?imageForChat.data:undefined;
     if(chat.messages.at(-2)?.image&&!image)throw Error('Attach the image again to retry. Image bytes are not saved in history.');
     const requestBody={model:chat.model,instructions:[prefs.instructions,personalityInstructions[prefs.personality]].filter(Boolean).join('\n').slice(0,1200),memory,messages,research:useResearch,external:!image&&!!prefs.external,format:$('jsonMode').checked?'json':'text',verify:!!chat.messages.at(-2)?.verify,image};
-    const cacheKey=!image&&!temporary&&prefs.cache&&!useResearch?JSON.stringify(requestBody):null;
+    const cacheKey=!image&&!temporary&&prefs.cache&&!useResearch&&!requestBody.verify&&requestBody.format!=='json'?JSON.stringify(requestBody):null;
     const onFrame=frame=>{
       if(frame.error)throw Error(frame.error);
       if(frame.sources){assistant.sources=frame.sources;assistant.research=frame.research;}
       if(frame.text)assistant.content+=frame.text;
       if(frame.truncated)limited=true;
       if(frame.done)ended=true;
-      if(frame.text&&Date.now()-lastPaint>160){render();lastPaint=Date.now()}
+      if(frame.text&&!document.hidden&&Date.now()-lastPaint>160){render();lastPaint=Date.now()}
       if(frame.text&&Date.now()-lastSave>2500){checkpoint();lastSave=Date.now();}
     };
-    const saved=cacheKey&&cache.get(cacheKey);
+    const saved=!bypassCache&&cacheKey&&cache.get(cacheKey);
     if(saved&&Date.now()-saved.time<300000){
       Object.assign(assistant,saved.message,{provider:'Private session cache'});ended=true;
     }else{
@@ -213,7 +213,7 @@ async function generate(){
         assistant.economy=assistant.economy||response.headers.get('X-NGP-Economy')==='1';
         const previousLength=assistant.content.length;
         await readSSE(response.body,onFrame);
-        if(!limited||!ended||assistant.content.length===previousLength||assistant.content.length>60000||ctrl.signal.aborted)break;
+        if(assistant.economy||!limited||!ended||assistant.content.length===previousLength||assistant.content.length>60000||ctrl.signal.aborted)break;
         if(part+1<maxParts){$('notice').textContent='Continuing response…';}
       }
       $('notice').textContent='';
