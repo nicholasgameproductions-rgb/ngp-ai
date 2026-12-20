@@ -2,15 +2,47 @@ let renderMarkdown=null;
 import('./vendor/format.js').then(m=>{renderMarkdown=m.renderMarkdown;if(current){renderedCount=-1;render();}}).catch(()=>{});
 import {readSSE} from './stream.js';
 import {encryptBackup,decryptBackup} from './encrypted-sync.js';
-import {normalizeBackup,compactHistory,safeSourceURL,downloadFile,previewHTML} from './workspace.js';
+import {newConversations,normalizeBackup,compactHistory,safeSourceURL,downloadFile,previewHTML} from './workspace.js';
 const cloudModes=['auto','economy','fast','deep','balanced','code','expert','research','developer'];
 let imageForChat=null,visibleFrom=0,recognition=null,reading=false;
 const personalityInstructions={concise:'Be concise; prioritize the answer.',friendly:'Use a natural friendly tone without excessive praise.',technical:'Use precise technical language and concrete implementation details.',teacher:'Explain concepts clearly with examples and relevant steps.'};
 const normalizeModel=mode=>cloudModes.includes(mode)?mode:'auto';
-const $=id=>document.getElementById(id), read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}, write=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{$('notice').textContent='Browser storage is full; changes may not persist.'}};
+const $=id=>document.getElementById(id), read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}, write=(key,value)=>{
+  try{localStorage.setItem(key,JSON.stringify(value));return true}
+  catch{$('notice').textContent='Unable to save on this device. Export a backup before closing this tab.';return false}
+};
 let chats=read('ngp.chats',[]), prefs=read('ngp.prefs',{theme:'system',instructions:''}), current=null, temporary=false, running=null, attachment=null;
 if(!Array.isArray(chats))chats=[];if(!prefs||typeof prefs!=='object')prefs={theme:'system'};
 let cache=new Map();
+let tabKey;
+function accessKey(){
+  if(tabKey!==undefined)return tabKey;
+  try{return sessionStorage.getItem('ngp.access')||''}catch{return ''}
+}
+function setAccessKey(value){
+  tabKey=value;
+  try{if(value)sessionStorage.setItem('ngp.access',value);else sessionStorage.removeItem('ngp.access')}
+  catch{$('notice').textContent='Session storage unavailable. Your key will last until this tab reloads.'}
+}
+// Keep unsent text in this tab only. Drafts never enter backups or model context.
+const drafts=new Map();
+let attachmentVersion=0;
+function changeConversation(next,temp=false,discard=false){
+  if(running)return;
+  if(next===current)return;
+  if(current&&!discard){
+    if(temporary&&(current.messages.length||$('prompt').value||attachment)){
+      if(!confirm('Leave this temporary chat? Its messages and draft will be lost.'))return;
+    }else if(attachment||(!current.messages.length&&$('prompt').value.trim())){
+      if(!confirm('Leave this chat and discard the unsent message or attachment?'))return;
+    }else if(!temporary&&current.messages.length){
+      if($('prompt').value) drafts.set(current.id,$('prompt').value);
+      else drafts.delete(current.id);
+    }
+  }
+  attachmentVersion++;
+  temporary=temp;current=next;switchChat();
+}
 let usageRequest=0;
 const create=()=>({id:crypto.randomUUID(),title:'New conversation',messages:[],model:normalizeModel(prefs.defaultModel),updated:Date.now()});
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
@@ -61,7 +93,7 @@ function history(){
       $('deleteChat').onclick=()=>{
         if(!confirm('Delete "'+c.title+'"?'))return;
         $('chatOptions').close();chats=chats.filter(x=>x.id!==c.id);write('ngp.chats',chats);
-        if(current.id===c.id)newChat();else{history();$('search').focus()}
+        drafts.delete(c.id);if(current.id===c.id)changeConversation(create(),false,true);else{history();$('search').focus()}
         announce('Chat deleted.');
       };
     };
@@ -70,8 +102,8 @@ function history(){
   }
 }
 
-function switchChat(){ $('model').value=normalizeModel(current.model);if(!$('model').value)$('model').value='auto';renderedCount=-1;visibleFrom=Math.max(0,current.messages.length-60);imageForChat=null;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary':'Temporary';$('temp').setAttribute('aria-label',temporary?'Exit temporary chat':'Start temporary chat');$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value='';attachment=null;showAttachment();render();history();setModel();if(mobile.matches||prefs.autoSidebar)setSidebar(false);$('prompt').focus() }
-function newChat(temp=false){if(running)return;temporary=temp;current=create();switchChat()}
+function switchChat(){ $('model').value=normalizeModel(current.model);if(!$('model').value)$('model').value='auto';renderedCount=-1;visibleFrom=Math.max(0,current.messages.length-60);imageForChat=null;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary':'Temporary';$('temp').setAttribute('aria-label',temporary?'Exit temporary chat':'Start temporary chat');$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value=drafts.get(current.id)||'';drafts.delete(current.id);$('prompt').style.height='';if($('prompt').value)$('prompt').dispatchEvent(new Event('input'));attachment=null;showAttachment();render();history();setModel();if(mobile.matches||prefs.autoSidebar)setSidebar(false);$('prompt').focus() }
+function newChat(temp=false){changeConversation(create(),temp)}
 function markdown(parent,source){
   // Model HTML is disabled by the Markdown parser; KaTeX is rendered with trust off.
   if(!renderMarkdown){parent.textContent=source;parent.style.whiteSpace='pre-wrap';return;}
@@ -130,7 +162,7 @@ function render(){
         const copy=el('button','Copy');copy.title='Copy response';copy.setAttribute('aria-label','Copy response');
         copy.onclick=async()=>{try{await navigator.clipboard.writeText(m.content);announce('Response copied.');copy.textContent='Copied'}catch{$('notice').textContent='Clipboard unavailable.'}};
         actions.append(copy);
-        const extras=el('details',undefined,'message-menu');const summary=el('summary','More');summary.setAttribute('aria-label','More response actions');extras.append(summary);const extraActions=el('div',undefined,'message-menu-items');extras.append(extraActions);const branch=el('button','Branch chat');branch.onclick=()=>{if(temporary){$('notice').textContent='Temporary chats cannot be branched into saved chats.';return;}const fork={...create(),title:current.title+' (branch)',messages:structuredClone(current.messages.slice(0,i+1)),model:current.model,folder:current.folder||''};current=fork;switchChat();persist();};extraActions.append(branch);
+        const extras=el('details',undefined,'message-menu');const summary=el('summary','More');summary.setAttribute('aria-label','More response actions');extras.append(summary);const extraActions=el('div',undefined,'message-menu-items');extras.append(extraActions);const branch=el('button','Branch chat');branch.onclick=()=>{if(temporary){$('notice').textContent='Temporary chats cannot be branched into saved chats.';return;}const fork={...create(),title:current.title+' (branch)',messages:structuredClone(current.messages.slice(0,i+1)),model:current.model,folder:current.folder||''};changeConversation(fork);if(current===fork)persist();};extraActions.append(branch);
         const connectShare=el('button','Share to Connect');connectShare.onclick=()=>shareToConnect(m.content);extraActions.append(connectShare);
         const work=el('button','Open workspace');work.onclick=()=>openWorkspace(m.content);extraActions.append(work);actions.append(extras);
         if('speechSynthesis' in window){const speak=el('button','Read aloud');speak.onclick=()=>readAloud(m.content,speak);extraActions.append(speak);}
@@ -138,7 +170,7 @@ function render(){
         if(i===current.messages.length-1){
           const verify=el('button','Check answer');verify.onclick=()=>{current.messages.push({role:'user',content:'Independently check your previous answer. Correct mistakes and identify uncertainty.',verify:true});persist();generate();};extraActions.append(verify);
           const regen=el('button','Retry');regen.title='Retry response';regen.setAttribute('aria-label','Retry response');
-          regen.onclick=()=>{current.messages.pop();generate(true)};actions.append(regen);if(m.incomplete){const next=el('button','Continue response');next.onclick=()=>{current.messages.push({role:'user',content:'Continue from where you left off, without repeating the previous answer.'});persist();generate()};actions.append(next)}
+          regen.onclick=()=>generate(true);actions.append(regen);if(m.incomplete){const next=el('button','Continue response');next.onclick=()=>{current.messages.push({role:'user',content:'Continue from where you left off, without repeating the previous answer.'});persist();generate()};actions.append(next)}
         }
       }else if(m.role==='user'){
         const edit=el('button','Edit');edit.setAttribute('aria-label','Edit message');
@@ -161,11 +193,13 @@ function render(){
 }
 
 function setModel(){current.model=normalizeModel($('model').value);$('modeNote').textContent=({auto:'Automatic model selection',economy:'Granite 4.0 Micro',fast:'GPT-OSS 20B',deep:'GPT-OSS 120B',balanced:'Gemma 4 26B',code:'GLM 4.7 Flash',expert:'Nemotron 120B',research:'Research',developer:'Developer'})[current.model];if(current.messages.length)persist()}
-function showAttachment(){const box=$('attachment');box.replaceChildren();if(attachment){const b=el('button','Remove '+attachment.name);b.type='button';b.onclick=()=>{attachment=null;showAttachment();$('attach').focus()};box.append(b)}}
+function showAttachment(){const box=$('attachment');box.replaceChildren();if(attachment){const b=el('button','Remove '+attachment.name);b.type='button';b.onclick=()=>{attachmentVersion++;attachment=null;showAttachment();$('attach').focus()};box.append(b)}}
 async function generate(bypassCache=false){
   if(running)return;
   const chat=current, ctrl=new AbortController(), previousFocus=document.activeElement;
   if(!navigator.onLine){$('notice').textContent='You are offline. Reconnect to send a message.';return;}
+  const original=bypassCache&&chat.messages.at(-1)?.role==='assistant'?chat.messages.pop():null;
+  attachmentVersion++;
   running=ctrl;
   $('send').hidden=true;$('stop').hidden=false;$('model').disabled=true;
   $('newChat').disabled=true;$('temp').disabled=true;history();
@@ -178,7 +212,7 @@ async function generate(bypassCache=false){
   const checkpoint=()=>{if(!temporary&&assistant.content){assistant.incomplete=true;write('ngp.chats',chats);}};
   try{
     const headers={'Content-Type':'application/json'};
-    const key=sessionStorage.getItem('ngp.access');
+    const key=accessKey();
     if(key)headers.Authorization='Bearer '+key;
     const historyData=compactHistory(chat.messages.slice(0,-1));
     const messages=historyData.recent;
@@ -230,7 +264,10 @@ async function generate(bypassCache=false){
   }catch(e){
     if(e.name!=='AbortError')$('notice').textContent=e.message;
     else $('notice').textContent='Generation stopped.';
-    if(!assistant.content)chat.messages.pop();
+    if(!assistant.content){
+      chat.messages.pop();
+      if(original)chat.messages.push(original);
+    }
     else assistant.incomplete=true;
   }finally{
     const restore=document.activeElement===$('stop');
@@ -244,23 +281,24 @@ async function generate(bypassCache=false){
 
 $('composer').onsubmit=e=>{e.preventDefault();if(running)return;const v=$('prompt').value.trim();if(!v&&!attachment){if(current.messages.at(-1)?.role==='user')generate();return}const display=v+(attachment?'\n[Attached: '+attachment.name+']':''), content=(v||'Describe and analyze this attachment.')+(attachment&&!attachment.image?'\n\nAttached text file ('+attachment.name+'):\n'+attachment.text:'');if(content.length>24000){$('notice').textContent='Message is too large.';return}if(!current.messages.length)current.title=(v||attachment.name).slice(0,55);if(current.messages.at(-1)?.role==='user'&&!confirm('Replace the unanswered message?'))return;if(current.messages.at(-1)?.role==='user')current.messages.pop();imageForChat=attachment?.image?{chat:current.id,data:attachment.image}:null;current.messages.push({role:'user',content,display,image:!!imageForChat});$('prompt').value='';$('prompt').style.height='';attachment=null;showAttachment();persist();generate()};
 $('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}};$('prompt').oninput=()=>{$('prompt').style.height='auto';$('prompt').style.height=Math.min($('prompt').scrollHeight,180)+'px'};
-$('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('folderFilter').onchange=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;write('ngp.prefs',prefs);setModel();};$('temp').onclick=()=>{if(temporary&&current.messages.length&&!confirm('Leave this temporary chat? It will not be saved.'))return;newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=()=>{const file=$('file').files[0];$('file').value='';if(file)attachFile(file);};
+$('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('folderFilter').onchange=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;write('ngp.prefs',prefs);setModel();};$('temp').onclick=()=>{newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=()=>{const file=$('file').files[0];$('file').value='';if(file)attachFile(file);};
 async function attachFile(file){
   if(!file||running)return;
-  const chatId=current.id;
+  const chatId=current.id,version=++attachmentVersion;
+  const outdated=()=>current.id!==chatId||running||attachmentVersion!==version;
   try{
     let text;
     if(['image/png','image/jpeg','image/webp'].includes(file.type)){
       if(file.size>4*1024*1024)throw Error('Images must be under 4 MB.');
       if(!confirm('Analyze this image with Cloudflare? The image will be sent to the model and not saved in chat history.'))return;
-      const image=await prepareImage(file);if(current.id!==chatId||running)return;
+      const image=await prepareImage(file);if(outdated())return;
       attachment={name:file.name,image};showAttachment();$('notice').textContent='Image ready · Gemma vision';return;
     }
     if(/\.(pdf|docx|xlsx|pptx|odt|ods)$/i.test(file.name)){
       if(file.size>2*1024*1024)throw Error('Documents must be under 2 MB.');
       if(!confirm('Convert this document using Cloudflare? Its contents will be sent to the service.'))return;
       $('notice').textContent='Extracting document text…';
-      const key=sessionStorage.getItem('ngp.access'),headers={'Content-Type':file.type||'application/octet-stream'};
+      const key=accessKey(),headers={'Content-Type':file.type||'application/octet-stream'};
       if(key)headers.Authorization='Bearer '+key;
       const res=await fetch('/api/document?name='+encodeURIComponent(file.name),{method:'POST',headers,body:file});
       const data=await res.json();
@@ -270,18 +308,18 @@ async function attachFile(file){
       if(file.size>20000)throw Error('Text files must be under 20 KB.');
       text=await file.text();if(text.includes('\0'))throw Error('Unsupported binary file.');
     }
-    if(current.id!==chatId||running)return;
+    if(outdated())return;
     attachment={name:file.name,text:text.slice(0,20000)};showAttachment();$('notice').textContent='';
-  }catch(e){$('notice').textContent=e.message||'Could not read file.';}
+  }catch(e){if(!outdated())$('notice').textContent=e.message||'Could not read file.';}
 }
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus()});
 $('export').onclick=()=>{if(!current.messages.length)return;const data=new Blob([current.messages.map(m=>'## '+(m.role==='user'?'You':'NGP AI')+'\n\n'+m.content).join('\n\n')],{type:'text/markdown'}),url=URL.createObjectURL(data),a=el('a');a.href=url;a.download='ngp-conversation.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-function theme(){document.body.dataset.accent=['neutral','blue','rose','green'].includes(prefs.accent)?prefs.accent:'neutral';document.body.classList.toggle('comfortable',prefs.density==='comfortable');document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('density').value=prefs.density||'compact';$('accent').value=prefs.accent||'neutral';$('autoSidebar').checked=!!prefs.autoSidebar;$('personality').value=prefs.personality||'default';$('autoTools').checked=!!prefs.autoTools;$('instructions').value=prefs.instructions||'';$('memory').value=prefs.memory||'';$('autoContinue').checked=prefs.autoContinue!==false;$('privateCache').checked=!!prefs.cache;$('external').checked=!!prefs.external;$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=sessionStorage.getItem('ngp.access')||'';$('prefs').showModal();refreshStatus()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,density:$('density').value,accent:$('accent').value,autoSidebar:$('autoSidebar').checked,personality:$('personality').value,autoTools:$('autoTools').checked,instructions:$('instructions').value,memory:$('memory').value,autoContinue:$('autoContinue').checked,cache:$('privateCache').checked,external:$('external').checked,largeText:$('largeText').checked,contrast:$('contrast').checked};if(!prefs.cache)cache.clear();write('ngp.prefs',prefs);if(sessionStorage.getItem('ngp.access')!==$('access').value)cache.clear();sessionStorage.setItem('ngp.access',$('access').value);theme();refreshStatus()};$('density').onchange=()=>{prefs.density=$('density').value;theme()};$('accent').onchange=()=>{prefs.accent=$('accent').value;theme()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){chats=[];cache.clear();write('ngp.chats',chats);newChat()}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches&&!prefs.autoSidebar);newChat();$('prompt').blur();refreshStatus(true);
+function theme(){document.body.dataset.accent=['neutral','blue','rose','green'].includes(prefs.accent)?prefs.accent:'neutral';document.body.classList.toggle('comfortable',prefs.density==='comfortable');document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('density').value=prefs.density||'compact';$('accent').value=prefs.accent||'neutral';$('autoSidebar').checked=!!prefs.autoSidebar;$('personality').value=prefs.personality||'default';$('autoTools').checked=!!prefs.autoTools;$('instructions').value=prefs.instructions||'';$('memory').value=prefs.memory||'';$('autoContinue').checked=prefs.autoContinue!==false;$('privateCache').checked=!!prefs.cache;$('external').checked=!!prefs.external;$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=accessKey()||'';$('prefs').showModal();refreshStatus()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,density:$('density').value,accent:$('accent').value,autoSidebar:$('autoSidebar').checked,personality:$('personality').value,autoTools:$('autoTools').checked,instructions:$('instructions').value,memory:$('memory').value,autoContinue:$('autoContinue').checked,cache:$('privateCache').checked,external:$('external').checked,largeText:$('largeText').checked,contrast:$('contrast').checked};if(!prefs.cache)cache.clear();write('ngp.prefs',prefs);if(accessKey()!==$('access').value)cache.clear();setAccessKey($('access').value);theme();refreshStatus()};$('density').onchange=()=>{prefs.density=$('density').value;theme()};$('accent').onchange=()=>{prefs.accent=$('accent').value;theme()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){if(!write('ngp.chats',[]))return;chats=[];drafts.clear();cache.clear();if(!temporary)changeConversation(create(),false,true)}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches&&!prefs.autoSidebar);newChat();$('prompt').blur();refreshStatus(true);
 async function refreshStatus(initial=false){
   const requestId=++usageRequest;
   try{
-    const key=sessionStorage.getItem('ngp.access');
-    const res=await fetch('/api/status',{headers:key?{Authorization:'Bearer '+key}:{}});
+    const key=accessKey();
+    const res=await fetch('/api/status',{signal:AbortSignal.timeout(10000),headers:key?{Authorization:'Bearer '+key}:{}});
     if(!res.ok)throw Error();
     const s=await res.json();if(requestId!==usageRequest)return;
     updateUsageCorner(s.usage,s.locked);
@@ -291,7 +329,7 @@ async function refreshStatus(initial=false){
       :s.locked?'Enter your access key to view the budget.':'Usage estimate unavailable.';
     if(initial&&!s.ready)$('notice').textContent='AI or usage protection is not configured.';
     else if(initial&&s.locked&&!key)$('notice').textContent='This workspace requires an access key. Open Settings.';
-  }catch{if(requestId!==usageRequest)return;updateUsageCorner(null,false);$('usageStatus').textContent='Backend status unavailable.';if(initial)$('notice').textContent='Cloud backend unavailable. Saved chats are still available.';}
+  }catch{if(requestId!==usageRequest)return;$('releaseStatus').textContent='Server unreachable';$('providerStatus').textContent='Provider status unavailable.';updateUsageCorner(null,false);$('usageStatus').textContent='Backend status unavailable.';if(initial)$('notice').textContent='Cloud backend unavailable. Saved chats are still available.';}
 }
 
 window.addEventListener('pagehide',()=>running?.abort());
@@ -313,12 +351,25 @@ $('importBackup').onclick=()=>$('backupFile').click();
 $('backupFile').onchange=async()=>{
   const file=$('backupFile').files[0];$('backupFile').value='';if(!file||running)return;
   try{if(file.size>4*1024*1024)throw Error('Backup is too large.');const data=normalizeBackup(JSON.parse(await file.text()),cloudModes);
-    if(!confirm('Import '+data.chats.length+' conversations? Existing chats will be kept.'))return;
-    chats=[...data.chats,...chats];write('ngp.chats',chats);if(data.memory&&confirm('Also replace your saved memory with the imported memory?'))$('memory').value=data.memory;history();announce('Backup imported.');
+    const result=restoreBackup(data);if(result)announce(result);
   }catch(e){alert(e.message);}
 };
 
-function authHeaders(){const key=$('access').value||sessionStorage.getItem('ngp.access');return key?{Authorization:'Bearer '+key}:{};}
+function restoreBackup(data){
+  if(running)throw Error('Finish the current response before importing.');
+  const added=newConversations(chats,data.chats);
+  const duplicateCount=data.chats.length-added.length;
+  if(added.length){
+    if(!confirm('Import '+added.length+' new conversations? Your existing chats will be kept.'))return;
+    const merged=[...added,...chats];
+    if(!write('ngp.chats',merged))throw Error('Could not save this backup. Existing chats are unchanged.');
+    chats=merged;
+    history();
+  }
+  if(data.memory&&data.memory!==$('memory').value&&confirm('Replace your saved memory with the backup copy?'))$('memory').value=data.memory;
+  return 'Added '+added.length+' chats. Skipped '+duplicateCount+' duplicates.';
+}
+function authHeaders(){const key=$('access').value||accessKey();return key?{Authorization:'Bearer '+key}:{};}
 async function syncRequest(method='GET',data){
   const response=await fetch('/api/sync',{method,headers:{...authHeaders(),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
   const result=await response.json();
@@ -335,10 +386,7 @@ async function syncAction(restore){
       if(!previous.revision)throw Error('No cloud backup exists.');
       const plain=await decryptBackup(previous,pass);
       const data=normalizeBackup(plain,cloudModes);
-      if(!confirm('Restore '+data.chats.length+' conversations? Existing chats will be kept; duplicates may be imported.'))return;
-      chats=[...data.chats,...chats];write('ngp.chats',chats);
-      if(data.memory&&confirm('Restore memory from the backup?'))$('memory').value=data.memory;
-      history();$('syncState').textContent='Encrypted backup restored.';
+      const result=restoreBackup(data);if(result)$('syncState').textContent=result;
     }else{
       if(previous.revision&&!confirm('Replace the existing encrypted cloud backup with this browser’s saved chats?'))return;
       if(previous.revision)await decryptBackup(previous,pass);
@@ -358,7 +406,7 @@ $('adminOpen').onclick=async()=>{
 };
 
 // The shell can reopen offline; inference always requires a network connection.
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
+try{if(location.protocol==='https:')navigator.serviceWorker?.register('/sw.js').catch(()=>{})}catch{}
 
 async function prepareImage(file){
   const bitmap=await createImageBitmap(file);
@@ -411,7 +459,7 @@ function openPromptLibrary(){$('promptText').value=$('prompt').value;renderPromp
 function paletteCommands(){
   return [
     ['New chat',()=>newChat()],['Temporary chat',()=>newChat(true)],['Settings',()=>$('settings').click()],['Saved prompts',openPromptLibrary],['Share conversation',shareConversation],['Toggle sidebar',()=>setSidebar(!sidebarOpen)],['Developer mode',()=>{$('model').value='developer';setModel();}],['Research mode',()=>{$('model').value='research';setModel();}],['Smart mode',()=>{$('model').value='auto';setModel();}],
-    ...chats.slice(0,100).map(c=>[c.title,()=>{temporary=false;current=c;switchChat();}])
+    ...chats.slice(0,100).map(c=>[c.title,()=>{changeConversation(c);}])
   ];
 }
 function renderCommands(){

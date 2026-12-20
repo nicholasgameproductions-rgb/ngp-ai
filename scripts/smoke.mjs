@@ -33,6 +33,18 @@ try{
   await page.locator('#send').click();
   await page.locator('#messages').getByText('Test answer',{exact:true}).waitFor();
   await page.locator('#messages .katex').waitFor();
+  // An unsuccessful retry must leave the earlier answer intact.
+  await page.route('**/api/chat', route=>route.fulfill({status:503,json:{error:'Try again later'}}));
+  await page.getByRole('button',{name:'Retry response'}).click();
+  await page.locator('#notice').getByText('Try again later').waitFor();
+  await page.locator('#messages').getByText('Test answer',{exact:true}).waitFor();
+  await page.unroute('**/api/chat');
+  await page.locator('#prompt').fill('unfinished draft');
+  await page.locator('#newChat').click();
+  assert.equal(await page.locator('#prompt').inputValue(),'');
+  await page.locator('#history .name').first().click();
+  assert.equal(await page.locator('#prompt').inputValue(),'unfinished draft');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('ngp.chats').includes('unfinished draft')),false);
   await page.keyboard.press('Control+k');
   await page.locator('#palette').waitFor();
   await page.locator('#commandSearch').fill('Saved prompts');

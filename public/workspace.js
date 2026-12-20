@@ -31,3 +31,18 @@ export function previewHTML(source){
   // Static HTML/CSS only. No scripts, forms, external resources or same-origin access.
   return '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; form-action \'none\'; base-uri \'none\'">'+source;
 }
+
+// Imports have fresh IDs. Match the saved revision and content, keeping edited variants.
+export function newConversations(existing,incoming){
+  const signature=c=>JSON.stringify([c.title,c.model||'auto',c.folder||'',!!c.pinned,c.updated,
+    c.messages.map(m=>[m.role,m.content,m.display||'',m.model||'',!!m.incomplete,!!m.image,
+      !!m.verify,!!m.economy,m.provider||'',m.research||'',!!m.json,!!m.jsonInvalid,
+      (m.sources||[]).map(s=>[s.title||s.url,safeSourceURL(s.url)])])]);
+  const known=new Set(existing.map(signature));
+  return incoming.filter(chat=>{
+    const key=signature(chat);
+    if(known.has(key))return false;
+    known.add(key);
+    return true;
+  });
+}

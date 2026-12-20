@@ -6,3 +6,14 @@ test('sources reject dangerous schemes and previews restrict network access',()=
 test('backup preserves image attachment and verification markers',()=>{
  const data=normalizeBackup({format:'ngp-workspace-1',chats:[{title:'Test',messages:[{role:'user',content:'Analyze this',image:true,verify:true}]}]},['auto']);assert.equal(data.chats[0].messages[0].image,true);assert.equal(data.chats[0].messages[0].verify,true);
 });
+
+test('repeated restores skip unchanged copies and preserve edits',async()=>{
+ const {newConversations}=await import('../public/workspace.js');
+ const original={id:'one',title:'Notes',model:'auto',updated:123,messages:[{role:'user',content:'Hello'}]};
+ const data={format:'ngp-workspace-1',chats:[original,original]};
+ const copies=normalizeBackup(data,['auto']).chats;
+ assert.equal(newConversations([],copies).length,1);
+ assert.equal(newConversations([original],copies).length,0);
+ copies[0].messages[0].content='Updated';
+ assert.deepEqual(newConversations([original],copies),[copies[0]]);
+});
