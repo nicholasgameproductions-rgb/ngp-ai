@@ -229,3 +229,13 @@ body.light .usage-corner[data-level=low] #usageFill{background:#986b21}
 body.light .usage-corner[data-level=critical] #usageFill{background:var(--danger)}
 @media(max-width:480px){.usage-track,.usage-word{display:none}.usage-corner{padding:4px;font-size:.73em}}
 @media(pointer:coarse){.usage-corner{min-height:44px}}
+
+.match-snippet { display:block; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:.9em; margin-top:4px; }
+.draft-label { color:var(--muted); margin-right:6px; font-size:.87em; font-style:italic; }
+#matches { display:flex; align-items:center; gap:4px; padding:3px 12px; border-bottom:1px solid var(--line); }
+#matches button { padding:4px 10px; font-size:1.1em; }
+#matchCount { margin-right:auto; color:var(--muted); font-size:.85em; }
+.message.match-current { box-shadow:inset 3px 0 var(--focus); padding-inline-start:14px; }
+#editDialog { width:min(570px,calc(100% - 24px)); }
+#editText { display:block; width:100%; padding:12px; line-height:1.5; margin-top:14px; max-height:40dvh; resize:vertical; }
+#editHelp { margin-block:12px; }

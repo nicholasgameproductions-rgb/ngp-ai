@@ -26,7 +26,7 @@ function setAccessKey(value){
 }
 // Keep unsent text in this tab only. Drafts never enter backups or model context.
 const drafts=new Map();
-let attachmentVersion=0;
+let attachmentVersion=0,readingFile=0;
 function changeConversation(next,temp=false,discard=false){
   if(running)return;
   if(next===current)return;
@@ -45,6 +45,8 @@ function changeConversation(next,temp=false,discard=false){
     $('voiceInput').setAttribute('aria-pressed','false');
     try{previous.abort()}catch{}
   }
+  closeMatches();
+  readingFile=0;
   attachmentVersion++;
   temporary=temp;current=next;switchChat();
 }
@@ -75,7 +77,15 @@ function history(){
   $('folderFilter').replaceChildren(new Option('All chats',''),new Option('Pinned','__pinned'),...folders.map(x=>new Option(x,x)));
   $('folderFilter').value=[...$('folderFilter').options].some(x=>x.value===folder)?folder:'';
   const activeFolder=$('folderFilter').value;
-  const matches=[...chats].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.updated-a.updated).filter(c=>(!activeFolder||activeFolder==='__pinned'&&c.pinned||c.folder===activeFolder)&&(!q||(c.title+' '+c.messages.map(m=>m.content).join(' ')).toLowerCase().includes(q)));
+  const hits=new Map();
+  const matches=[...chats].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.updated-a.updated).filter(c=>{
+    if(activeFolder&&!(activeFolder==='__pinned'?c.pinned:c.folder===activeFolder))return false;
+    if(!q)return true;
+    const indices=[];
+    c.messages.forEach((m,i)=>{if((m.display||m.content).toLowerCase().includes(q))indices.push(i)});
+    if(indices.length)hits.set(c,indices);
+    return indices.length||c.title.toLowerCase().includes(q);
+  });
   if(!matches.length){root.append(el('li',q?'No matching chats.':'No saved chats yet.','history-empty'));return}
   for(const c of matches){
     const row=el('li',undefined,'chatrow'+(c.id===current?.id?' active':''));
@@ -83,7 +93,24 @@ function history(){
     name.title=c.title;name.dataset.chat=c.id;name.dataset.action='open';
     if(c.id===current?.id&&!temporary)name.setAttribute('aria-current','true');
     name.disabled=!!running;more.disabled=!!running;
-    name.onclick=()=>{if(running)return;temporary=false;current=c;switchChat()};
+    const indices=hits.get(c);
+    if(indices){
+      const m=c.messages[indices[0]],text=m.display||m.content;
+      const start=Math.max(0,text.toLowerCase().indexOf(q)-24);
+      name.append(el('span',(start?'…':'')+text.slice(start,start+130).replace(/\s+/g,' '),'match-snippet'));
+      name.title=c.title+' · '+indices.length+' matching messages';
+    }
+    if(c!==current&&drafts.has(c.id)){
+      name.prepend(el('span','Draft','draft-label'));
+    }
+    name.onclick=()=>{
+      if(running)return;
+      changeConversation(c);
+      if(current!==c)return;
+      if(mobile.matches||prefs.autoSidebar)setSidebar(false);
+      if(indices)jumpToMatch(indices,0);
+      else closeMatches();
+    };
     more.dataset.chat=c.id;more.dataset.action='options';
     more.setAttribute('aria-label','Options for '+c.title);
     more.onclick=()=>{
@@ -107,6 +134,75 @@ function history(){
   }
 }
 
+// Result positions are message indexes, including older messages outside the rendered window.
+let matchList=[],matchIndex=0;
+function closeMatches(){
+  matchList=[];
+  $('matches').hidden=true;
+  $('messages').querySelector('.match-current')?.classList.remove('match-current');
+}
+function jumpToMatch(indices,index){
+  if(!indices.length||running)return;
+  closeMatches();
+  matchList=indices;
+  matchIndex=(index+indices.length)%indices.length;
+  const position=indices[matchIndex];
+  if(position<visibleFrom){
+    visibleFrom=Math.max(0,position-8);
+    renderedCount=-1;render();
+  }
+  const target=$('messages').querySelector('[data-position="'+position+'"]');
+  if(!target)return closeMatches();
+  $('matches').hidden=false;
+  $('matchCount').textContent='Message '+(matchIndex+1)+' of '+indices.length;
+  $('previousMatch').disabled=$('nextMatch').disabled=indices.length===1;
+  target.classList.add('match-current');
+  target.scrollIntoView({block:'center'});
+  if(!$('matches').contains(document.activeElement))$('closeMatches').focus({preventScroll:true});
+}
+$('previousMatch').onclick=()=>jumpToMatch(matchList,matchIndex-1);
+$('nextMatch').onclick=()=>jumpToMatch(matchList,matchIndex+1);
+$('closeMatches').onclick=()=>{closeMatches();$('scroll').focus({preventScroll:true})};
+$('search').addEventListener('input',closeMatches);
+$('search').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('history').querySelector('button.name')?.click()}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('matches').hidden&&!document.querySelector('dialog[open]')&&!(mobile.matches&&sidebarOpen))$('closeMatches').click();
+});
+
+function editMessage(i){
+  if(running)return;
+  const source=current,message=source.messages[i];
+  const editor=$('editText');
+  editor.value=message.content;
+  $('editHelp').textContent=(temporary?'Sending replaces this turn and later replies in this temporary chat.':'Sending starts a new chat. The original and its replies stay in your history.')+
+    (message.image?' The image is not included.':'');
+  $('editSend').textContent=temporary?'Replace and send':'Send in new chat';
+  $('editForm').onsubmit=e=>{
+    e.preventDefault();
+    const text=editor.value.trim();
+    if(!text||running||current!==source){editor.focus();return}
+    if(!navigator.onLine){$('editHelp').textContent='Reconnect to send this edit.';return}
+    const turns=source.messages.slice(0,i);
+    if(temporary){
+      if(!confirm('Replace this turn and all later replies?'))return;
+      current.messages=turns;
+      visibleFrom=Math.max(0,i-60);
+    }else{
+      const fork={...create(),model:source.model,folder:source.folder||'',title:text.slice(0,55),messages:structuredClone(turns)};
+      changeConversation(fork);
+      if(current!==fork)return;
+    }
+    $('editDialog').close();
+    imageForChat=null;
+    current.messages.push({role:'user',content:text});
+    persist();generate();
+  };
+  $('editDialog').showModal();editor.focus();
+}
+$('editCancel').onclick=()=>$('editDialog').close();
+$('editDialog').onclose=()=>{$('editText').value='';$('editForm').onsubmit=null};
 function switchChat(){ $('model').value=normalizeModel(current.model);if(!$('model').value)$('model').value='auto';renderedCount=-1;visibleFrom=Math.max(0,current.messages.length-60);imageForChat=null;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary':'Temporary';$('temp').setAttribute('aria-label',temporary?'Exit temporary chat':'Start temporary chat');$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value=drafts.get(current.id)||'';drafts.delete(current.id);$('prompt').style.height='';if($('prompt').value)$('prompt').dispatchEvent(new Event('input'));attachment=null;showAttachment();render();history();setModel();if(mobile.matches||prefs.autoSidebar)setSidebar(false);$('prompt').focus() }
 function newChat(temp=false){changeConversation(create(),temp)}
 function markdown(parent,source){
@@ -152,7 +248,7 @@ function render(){
     const who=el('div',m.role==='assistant'?'NGP AI':'You','who');
     if(m.role==='assistant'&&m.model&&m.model!=='Local response')who.append(el('span',m.model,'model-caption'));
     row.setAttribute('aria-label',(m.role==='assistant'?'Assistant':'Your')+' message '+(i+1));
-    row.append(who);
+    row.dataset.position=String(i);row.append(who);
     if(m.role==='assistant'){if(running&&i===current.messages.length-1){content.textContent=m.content||'Writing a response…';content.style.whiteSpace='pre-wrap';}else markdown(content,m.content||'Writing a response…');}
     else content.textContent=m.display||m.content;
     row.append(content);
@@ -179,13 +275,7 @@ function render(){
         }
       }else if(m.role==='user'){
         const edit=el('button','Edit');edit.setAttribute('aria-label','Edit message');
-        edit.onclick=()=>{
-          if(running)return;
-          if($('prompt').value.trim()&&!confirm('Replace your unsent draft?'))return;
-          if(i<current.messages.length-1&&!confirm('Editing this message will remove the replies after it. Continue?'))return;
-          $('prompt').value=m.content;current.messages=current.messages.slice(0,i);
-          renderedCount=-1;render();persist();$('prompt').focus();
-        };
+        edit.onclick=()=>editMessage(i);
         actions.append(edit);
         if(i===current.messages.length-1){
           const retry=el('button','Retry');
@@ -203,6 +293,7 @@ function setModel(){current.model=normalizeModel($('model').value);$('modeNote')
 function showAttachment(){const box=$('attachment');box.replaceChildren();if(attachment){const b=el('button','Remove '+attachment.name);b.type='button';b.onclick=()=>{attachmentVersion++;attachment=null;showAttachment();$('attach').focus()};box.append(b)}}
 async function generate(bypassCache=false){
   if(running)return;
+  closeMatches();
   const chat=current, ctrl=new AbortController(), previousFocus=document.activeElement;
   if(!navigator.onLine){$('notice').textContent='You are offline. Reconnect to send a message.';return;}
   const original=bypassCache&&chat.messages.at(-1)?.role==='assistant'?chat.messages.pop():null;
@@ -286,12 +377,13 @@ async function generate(bypassCache=false){
   }
 }
 
-$('composer').onsubmit=e=>{e.preventDefault();if(running)return;const v=$('prompt').value.trim();if(!v&&!attachment){if(current.messages.at(-1)?.role==='user')generate();return}const display=v+(attachment?'\n[Attached: '+attachment.name+']':''), content=(v||'Describe and analyze this attachment.')+(attachment&&!attachment.image?'\n\nAttached text file ('+attachment.name+'):\n'+attachment.text:'');if(content.length>24000){$('notice').textContent='Message is too large.';return}if(!current.messages.length)current.title=(v||attachment.name).slice(0,55);if(current.messages.at(-1)?.role==='user'&&!confirm('Replace the unanswered message?'))return;if(current.messages.at(-1)?.role==='user')current.messages.pop();imageForChat=attachment?.image?{chat:current.id,data:attachment.image}:null;current.messages.push({role:'user',content,display,image:!!imageForChat});$('prompt').value='';$('prompt').style.height='';attachment=null;showAttachment();persist();generate()};
+$('composer').onsubmit=e=>{e.preventDefault();if(running)return;if(readingFile){$('notice').textContent='Wait for the attachment to finish loading.';return}const v=$('prompt').value.trim();if(!v&&!attachment){if(current.messages.at(-1)?.role==='user')generate();return}const display=v+(attachment?'\n[Attached: '+attachment.name+']':''), content=(v||'Describe and analyze this attachment.')+(attachment&&!attachment.image?'\n\nAttached text file ('+attachment.name+'):\n'+attachment.text:'');if(content.length>24000){$('notice').textContent='Message is too large.';return}if(!current.messages.length)current.title=(v||attachment.name).slice(0,55);if(current.messages.at(-1)?.role==='user'&&!confirm('Replace the unanswered message?'))return;if(current.messages.at(-1)?.role==='user')current.messages.pop();imageForChat=attachment?.image?{chat:current.id,data:attachment.image}:null;current.messages.push({role:'user',content,display,image:!!imageForChat});$('prompt').value='';$('prompt').style.height='';attachment=null;showAttachment();persist();render();generate()};
 $('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}};$('prompt').oninput=()=>{$('prompt').style.height='auto';$('prompt').style.height=Math.min($('prompt').scrollHeight,180)+'px'};
 $('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('folderFilter').onchange=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;write('ngp.prefs',prefs);setModel();};$('temp').onclick=()=>{newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=()=>{const file=$('file').files[0];$('file').value='';if(file)attachFile(file);};
 async function attachFile(file){
   if(!file||running)return;
   const chatId=current.id,version=++attachmentVersion;
+  readingFile=version;
   const outdated=()=>current.id!==chatId||running||attachmentVersion!==version;
   try{
     let text;
@@ -318,6 +410,7 @@ async function attachFile(file){
     if(outdated())return;
     attachment={name:file.name,text:text.slice(0,20000)};showAttachment();$('notice').textContent='';
   }catch(e){if(!outdated())$('notice').textContent=e.message||'Could not read file.';}
+  finally{if(readingFile===version)readingFile=0}
 }
 function usePrompt(text){
   const field=$('prompt');

@@ -24,7 +24,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_PATH||undefined});
   const page=await browser.newPage({viewport:{width:1280,height:800}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+server.address().port);
@@ -67,6 +67,34 @@ try{
   await page.reload();
   await page.locator('#history').getByRole('button',{name:'Check the test',exact:true}).click();
   await page.locator('#messages').getByText('Test answer',{exact:true}).waitFor();
+  // Editing a prompt must leave the original conversation and local draft intact.
+  await page.locator('#prompt').fill('keep this draft');
+  await page.getByRole('button',{name:'Edit message',exact:true}).click();
+  await page.locator('#editCancel').click();
+  assert.equal(await page.locator('#messages .message').count(),2);
+  await page.getByRole('button',{name:'Edit message',exact:true}).click();
+  await page.locator('#editText').fill('Another question');
+  await page.locator('#editSend').click();
+  await page.locator('#messages').getByText('Test answer',{exact:true}).waitFor();
+  assert.equal(await page.locator('#history .name').count(),2);
+  await page.locator('#history .name').filter({hasText:'Check the test'}).click();
+  assert.equal(await page.locator('#prompt').inputValue(),'keep this draft');
+  await page.locator('#history .name').filter({hasText:'Check the test'}).click();
+  assert.equal(await page.locator('#prompt').inputValue(),'keep this draft');
+  await page.locator('#temp').click();
+  await page.locator('#prompt').fill('temporary draft');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.locator('#history .name').first().click();
+  assert.equal(await page.locator('#prompt').inputValue(),'temporary draft');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#history .name').first().click();
+  await page.locator('#search').fill('test');
+  await page.locator('#history .name').filter({hasText:'Check the test'}).click();
+  assert.equal(await page.locator('#matchCount').textContent(),'Message 1 of 2');
+  await page.locator('#nextMatch').click();
+  assert.equal(await page.locator('.match-current').getAttribute('data-position'),'1');
+  await page.locator('#closeMatches').click();
+  assert.equal(await page.locator('.match-current').count(),0);
   await page.setViewportSize({width:390,height:844});
   await page.locator('#openSide').click();
   await page.locator('#closeSide').waitFor();

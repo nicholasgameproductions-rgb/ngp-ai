@@ -8,9 +8,9 @@
   <title>NGP AI</title>
   <link rel="icon" href="/mark.svg">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/style.css?v=2.3.2">
+  <link rel="stylesheet" href="/style.css?v=2.3.4">
   <link rel="stylesheet" href="/vendor/katex.min.css">
-  <script type="module" src="/app.js?v=2.3.3-drafts"></script>
+  <script type="module" src="/app.js?v=2.3.4"></script>
 </head>
 <body>
 <noscript><p style="padding:1rem">NGP AI needs JavaScript to send messages and display replies. Enable it in your browser to use chat.</p></noscript>
@@ -48,6 +48,12 @@
       <button id="temp" class="subtle toggle" aria-pressed="false" title="Start a chat that is not saved locally">Temporary</button>
     </header>
     <p id="temporaryNote" class="temporary-note" hidden>Temporary chat: this conversation will not be saved on this device.</p>
+    <div id="matches" role="group" aria-label="Chat search results" hidden>
+      <span role="status" id="matchCount"></span>
+      <button class="subtle" id="previousMatch" aria-label="Previous match" title="Previous match">↑</button>
+      <button class="subtle" id="nextMatch" aria-label="Next match" title="Next match">↓</button>
+      <button class="subtle" id="closeMatches" aria-label="Close results" title="Close results">×</button>
+    </div>
     <section id="scroll" aria-label="Conversation" tabindex="0">
       <h1 id="chatTitle" class="sr-only">New chat</h1>
       <div id="empty">
@@ -98,6 +104,14 @@
     <details class="setting-group"><summary>Backups</summary><div class="setting-body"><div class="setting-section"><button id="backup" type="button" class="subtle">Download backup</button><button id="importBackup" type="button" class="subtle">Import backup</button><input id="backupFile" type="file" accept=".json" hidden></div></div></details>
     </div>
     <div class="dialogactions"><button id="clear" type="button" class="danger">Delete saved chats</button><button class="primary" value="close">Done</button></div>
+  </form>
+</dialog>
+<dialog id="editDialog" aria-labelledby="editTitle">
+  <form id="editForm">
+    <div class="dialoghead"><h2 id="editTitle">Edit message</h2></div>
+    <textarea id="editText" aria-label="Edited message" aria-describedby="editHelp" rows="7" maxlength="24000" required></textarea>
+    <p id="editHelp" class="response-note"></p>
+    <div class="dialogactions"><button id="editCancel" type="button" class="subtle">Cancel</button><button class="primary" id="editSend" type="submit">Send in new chat</button></div>
   </form>
 </dialog>
 <dialog id="chatOptions" aria-labelledby="optionsTitle">
