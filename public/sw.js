@@ -1,6 +1,6 @@
 // Only public application assets are cached. No chats, backups, keys or API responses.
-const CACHE='ngp-shell-2.3.3';
-const SHELL=['/','/app.js?v=2.3.3','/style.css?v=2.3.2','/mark.svg','/manifest.webmanifest','/stream.js','/workspace.js','/encrypted-sync.js','/vendor/format.js','/vendor/katex.min.css'];
+const CACHE='ngp-shell-2.3.3-drafts';
+const SHELL=['/','/app.js?v=2.3.3-drafts','/style.css?v=2.3.2','/mark.svg','/manifest.webmanifest','/stream.js','/workspace.js','/encrypted-sync.js','/vendor/format.js','/vendor/katex.min.css'];
 const allow=new Set(SHELL);
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('ngp-shell-')&&k!==CACHE).map(k=>caches.delete(k))))));

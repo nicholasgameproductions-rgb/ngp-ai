@@ -51,6 +51,14 @@ try{
   await page.locator('#commandSearch').press('Enter');
   await page.locator('#promptLibrary').waitFor();
   await page.locator('#promptName').fill('Example prompt');await page.locator('#promptText').fill('Explain this clearly.');await page.locator('#savePrompt').click();
+  const savedPrompt=page.locator('#promptResults').getByRole('button',{name:'Example prompt'});
+  page.once('dialog',dialog=>dialog.dismiss());
+  await savedPrompt.click();
+  assert.equal(await page.locator('#prompt').inputValue(),'unfinished draft');
+  await page.keyboard.press('Control+k');
+  await page.locator('#commandSearch').fill('Saved prompts');
+  await page.locator('#commandSearch').press('Enter');
+  page.once('dialog',dialog=>dialog.accept());
   await page.locator('#promptResults').getByRole('button',{name:'Example prompt'}).click();
   assert.equal(await page.locator('#prompt').inputValue(),'Explain this clearly.');
   await page.locator('#settings').click();
