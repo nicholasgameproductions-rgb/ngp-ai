@@ -40,6 +40,11 @@ function changeConversation(next,temp=false,discard=false){
       else drafts.delete(current.id);
     }
   }
+  if(recognition){
+    const previous=recognition;recognition=null;
+    $('voiceInput').setAttribute('aria-pressed','false');
+    try{previous.abort()}catch{}
+  }
   attachmentVersion++;
   temporary=temp;current=next;switchChat();
 }
@@ -175,6 +180,8 @@ function render(){
       }else if(m.role==='user'){
         const edit=el('button','Edit');edit.setAttribute('aria-label','Edit message');
         edit.onclick=()=>{
+          if(running)return;
+          if($('prompt').value.trim()&&!confirm('Replace your unsent draft?'))return;
           if(i<current.messages.length-1&&!confirm('Editing this message will remove the replies after it. Continue?'))return;
           $('prompt').value=m.content;current.messages=current.messages.slice(0,i);
           renderedCount=-1;render();persist();$('prompt').focus();
@@ -312,7 +319,12 @@ async function attachFile(file){
     attachment={name:file.name,text:text.slice(0,20000)};showAttachment();$('notice').textContent='';
   }catch(e){if(!outdated())$('notice').textContent=e.message||'Could not read file.';}
 }
-document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus()});
+function usePrompt(text){
+  const field=$('prompt');
+  if(field.value.trim()&&field.value!==text&&!confirm('Replace your unsent draft?'))return;
+  field.value=text;field.dispatchEvent(new Event('input'));field.focus();
+}
+document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>usePrompt(b.dataset.prompt));
 $('export').onclick=()=>{if(!current.messages.length)return;const data=new Blob([current.messages.map(m=>'## '+(m.role==='user'?'You':'NGP AI')+'\n\n'+m.content).join('\n\n')],{type:'text/markdown'}),url=URL.createObjectURL(data),a=el('a');a.href=url;a.download='ngp-conversation.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 function theme(){document.body.dataset.accent=['neutral','blue','rose','green'].includes(prefs.accent)?prefs.accent:'neutral';document.body.classList.toggle('comfortable',prefs.density==='comfortable');document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('density').value=prefs.density||'compact';$('accent').value=prefs.accent||'neutral';$('autoSidebar').checked=!!prefs.autoSidebar;$('personality').value=prefs.personality||'default';$('autoTools').checked=!!prefs.autoTools;$('instructions').value=prefs.instructions||'';$('memory').value=prefs.memory||'';$('autoContinue').checked=prefs.autoContinue!==false;$('privateCache').checked=!!prefs.cache;$('external').checked=!!prefs.external;$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=accessKey()||'';$('prefs').showModal();refreshStatus()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,density:$('density').value,accent:$('accent').value,autoSidebar:$('autoSidebar').checked,personality:$('personality').value,autoTools:$('autoTools').checked,instructions:$('instructions').value,memory:$('memory').value,autoContinue:$('autoContinue').checked,cache:$('privateCache').checked,external:$('external').checked,largeText:$('largeText').checked,contrast:$('contrast').checked};if(!prefs.cache)cache.clear();write('ngp.prefs',prefs);if(accessKey()!==$('access').value)cache.clear();setAccessKey($('access').value);theme();refreshStatus()};$('density').onchange=()=>{prefs.density=$('density').value;theme()};$('accent').onchange=()=>{prefs.accent=$('accent').value;theme()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){if(!write('ngp.chats',[]))return;chats=[];drafts.clear();cache.clear();if(!temporary)changeConversation(create(),false,true)}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches&&!prefs.autoSidebar);newChat();$('prompt').blur();refreshStatus(true);
 async function refreshStatus(initial=false){
@@ -433,9 +445,9 @@ $('voiceInput').onclick=()=>{
   if(!confirm('Use browser speech recognition? Your browser may send audio to its speech service.'))return;
   const r=new Speech();recognition=r;r.lang=navigator.language||'en-US';r.interimResults=false;
   $('voiceInput').setAttribute('aria-pressed','true');
-  r.onresult=e=>{const words=Array.from(e.results).map(x=>x[0].transcript).join(' ');$('prompt').value=[$('prompt').value,words].filter(Boolean).join(' ');$('prompt').dispatchEvent(new Event('input'));};
-  r.onerror=()=>{$('notice').textContent='Speech recognition unavailable or permission denied.';};
-  r.onend=()=>{recognition=null;$('voiceInput').setAttribute('aria-pressed','false');};
+  r.onresult=e=>{if(recognition!==r)return;const words=Array.from(e.results).map(x=>x[0].transcript).join(' ');$('prompt').value=[$('prompt').value,words].filter(Boolean).join(' ');$('prompt').dispatchEvent(new Event('input'));};
+  r.onerror=()=>{if(recognition!==r)return;$('notice').textContent='Speech recognition unavailable or permission denied.';};
+  r.onend=()=>{if(recognition!==r)return;recognition=null;$('voiceInput').setAttribute('aria-pressed','false');};
   try{r.start();}catch{r.onend();}
 };
 function readAloud(text,button){
@@ -452,7 +464,7 @@ function shareConversation(){
 }
 function renderPromptLibrary(){
   const root=$('promptResults');root.replaceChildren();const prompts=Array.isArray(prefs.prompts)?prefs.prompts:[];
-  prompts.forEach((item,i)=>{const row=el('div',undefined,'prompt-row'),use=el('button',item.name),remove=el('button','Remove');use.onclick=()=>{$('promptLibrary').close();$('prompt').value=item.text;$('prompt').dispatchEvent(new Event('input'));$('prompt').focus();};remove.onclick=()=>{if(confirm('Remove this saved prompt?')){prefs.prompts.splice(i,1);write('ngp.prefs',prefs);renderPromptLibrary();}};row.append(use,remove);root.append(row);});
+  prompts.forEach((item,i)=>{const row=el('div',undefined,'prompt-row'),use=el('button',item.name),remove=el('button','Remove');use.onclick=()=>{$('promptLibrary').close();usePrompt(item.text);};remove.onclick=()=>{if(confirm('Remove this saved prompt?')){prefs.prompts.splice(i,1);write('ngp.prefs',prefs);renderPromptLibrary();}};row.append(use,remove);root.append(row);});
 }
 $('savePrompt').onclick=()=>{const name=$('promptName').value.trim(),text=$('promptText').value.trim();if(!name||!text)return;const items=Array.isArray(prefs.prompts)?prefs.prompts:[];if(items.length>=30){alert('Remove an older prompt before adding another.');return;}prefs.prompts=[...items,{name,text}];write('ngp.prefs',prefs);$('promptName').value='';$('promptText').value='';renderPromptLibrary();};
 function openPromptLibrary(){$('promptText').value=$('prompt').value;renderPromptLibrary();$('promptLibrary').showModal();}
