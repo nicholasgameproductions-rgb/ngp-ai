@@ -4,6 +4,12 @@
 
 A browser-based AI chat workspace from Nicholas Game Productions. Inference runs on Cloudflare rather than your device, so no local GPU or model download is required.
 
+## Keep a prompt for later
+
+Start a new chat even if your first prompt is unfinished. Open **Drafts** in the sidebar to find it again, or search for a few words from the prompt. You can keep several drafts and reload the same tab.
+
+Draft text stays in tab storage and is excluded from synced backups. Closing the tab can lose it. Files need to be attached again. Temporary chats skip draft storage.
+
 ## Models
 
 | Mode | Purpose |
@@ -12,6 +18,11 @@ A browser-based AI chat workspace from Nicholas Game Productions. Inference runs
 | Granite | Economy mode for everyday tasks. |
 | GPT-OSS 20B | General chat and programming. |
 | GPT-OSS 120B | Difficult reasoning and technical work. |
+| Research | Questions that benefit from web lookup when available. |
+| Developer | Software development and debugging. |
+| Gemma 4 | Balanced general assistance. |
+| GLM 4.7 | Coding tasks. |
+| Nemotron 120B | Expert mode for complex prompts. |
 
 Streaming responses, Markdown, equations, code copy, file attachments, editable chats, search, export, accessibility settings and temporary chats. Older local-model preferences migrate to Auto.
 
