@@ -26,6 +26,44 @@ function setAccessKey(value){
 }
 // Keep unsent text in this tab only. Drafts never enter backups or model context.
 const drafts=new Map();
+const draftKey='ngp.tab-drafts.v1';
+let draftTimer;
+function rememberDrafts(){
+  clearTimeout(draftTimer);
+  const saved=!!current?.messages.length, text=temporary?'':$('prompt').value;
+  if(!temporary&&saved){
+    if(text.trim())drafts.set(current.id,text);
+    else drafts.delete(current.id);
+  }
+  const active=text.trim()?(saved?current.id:'new'):null;
+  try{
+    if(!drafts.size&&!active)sessionStorage.removeItem(draftKey);
+    else sessionStorage.setItem(draftKey,JSON.stringify({active,unsent:active==='new'?text:'',entries:[...drafts]}));
+  }catch{
+    try{sessionStorage.removeItem(draftKey)}catch{}
+    if(active)$('draftStatus').textContent='Draft in memory only. Keep this tab open.';
+  }
+}
+function restoreTab(){
+  let record;
+  try{record=JSON.parse(sessionStorage.getItem(draftKey))}catch{}
+  const known=new Map(chats.map(c=>[c.id,c]));
+  if(Array.isArray(record?.entries))for(const pair of record.entries){
+    if(Array.isArray(pair)&&known.has(pair[0])&&typeof pair[1]==='string')drafts.set(pair[0],pair[1].slice(0,24000));
+  }
+  const resume=record?.active==='new'&&typeof record.unsent==='string'?record.unsent.slice(0,24000):'';
+  const next=resume?create():(drafts.has(record?.active)&&known.get(record.active))||create();
+  if(resume)drafts.set(next.id,resume);
+  const restored=drafts.has(next.id);
+  changeConversation(next);
+  if(restored)$('draftStatus').textContent='Draft restored in this tab. Reattach any files before sending.';
+}
+function updateDraftStatus(){
+  const n=$('prompt').value.length;
+  $('draftStatus').textContent=n>=18000?n.toLocaleString()+' / 24,000 characters':'';
+  clearTimeout(draftTimer);
+  if(!temporary)draftTimer=setTimeout(rememberDrafts,220);
+}
 let attachmentVersion=0,readingFile=0;
 function changeConversation(next,temp=false,discard=false){
   if(running)return;
@@ -35,6 +73,7 @@ function changeConversation(next,temp=false,discard=false){
       if(!confirm('Leave this temporary chat? Its messages and draft will be lost.'))return;
     }else if(attachment||(!current.messages.length&&$('prompt').value.trim())){
       if(!confirm('Leave this chat and discard the unsent message or attachment?'))return;
+      drafts.delete(current.id);
     }else if(!temporary&&current.messages.length){
       if($('prompt').value) drafts.set(current.id,$('prompt').value);
       else drafts.delete(current.id);
@@ -48,7 +87,7 @@ function changeConversation(next,temp=false,discard=false){
   closeMatches();
   readingFile=0;
   attachmentVersion++;
-  temporary=temp;current=next;switchChat();
+  temporary=temp;current=next;switchChat();rememberDrafts();
 }
 let usageRequest=0;
 const create=()=>({id:crypto.randomUUID(),title:'New conversation',messages:[],model:normalizeModel(prefs.defaultModel),updated:Date.now()});
@@ -74,19 +113,21 @@ function history(){
   root.replaceChildren();
   const folder=$('folderFilter').value;
   const folders=[...new Set(chats.map(c=>c.folder).filter(Boolean))].sort();
-  $('folderFilter').replaceChildren(new Option('All chats',''),new Option('Pinned','__pinned'),...folders.map(x=>new Option(x,x)));
+  $('folderFilter').replaceChildren(new Option('All chats',''),new Option('Pinned','__pinned'),new Option('Drafts','__drafts'),...folders.map(x=>new Option(x,x)));
   $('folderFilter').value=[...$('folderFilter').options].some(x=>x.value===folder)?folder:'';
   const activeFolder=$('folderFilter').value;
   const hits=new Map();
   const matches=[...chats].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.updated-a.updated).filter(c=>{
-    if(activeFolder&&!(activeFolder==='__pinned'?c.pinned:c.folder===activeFolder))return false;
+    if(activeFolder==='__drafts'){
+      if(!(c===current?$('prompt').value.trim():drafts.has(c.id)))return false;
+    }else if(activeFolder&&!(activeFolder==='__pinned'?c.pinned:c.folder===activeFolder))return false;
     if(!q)return true;
     const indices=[];
     c.messages.forEach((m,i)=>{if((m.display||m.content).toLowerCase().includes(q))indices.push(i)});
     if(indices.length)hits.set(c,indices);
-    return indices.length||c.title.toLowerCase().includes(q);
+    return indices.length||c.title.toLowerCase().includes(q)||(c===current?$('prompt').value:drafts.get(c.id)||'').toLowerCase().includes(q);
   });
-  if(!matches.length){root.append(el('li',q?'No matching chats.':'No saved chats yet.','history-empty'));return}
+  if(!matches.length){root.append(el('li',q?'No matching chats.':activeFolder==='__drafts'?'No drafts in saved chats.':'No saved chats yet.','history-empty'));return}
   for(const c of matches){
     const row=el('li',undefined,'chatrow'+(c.id===current?.id?' active':''));
     const name=el('button',c.title,'name'),more=el('button','…','more');if(c.pinned)name.classList.add('pinned');more.title='Chat options';
@@ -125,7 +166,7 @@ function history(){
       $('deleteChat').onclick=()=>{
         if(!confirm('Delete "'+c.title+'"?'))return;
         $('chatOptions').close();chats=chats.filter(x=>x.id!==c.id);write('ngp.chats',chats);
-        drafts.delete(c.id);if(current.id===c.id)changeConversation(create(),false,true);else{history();$('search').focus()}
+        drafts.delete(c.id);if(current.id===c.id)changeConversation(create(),false,true);else{rememberDrafts();history();$('search').focus()}
         announce('Chat deleted.');
       };
     };
@@ -203,7 +244,7 @@ function editMessage(i){
 }
 $('editCancel').onclick=()=>$('editDialog').close();
 $('editDialog').onclose=()=>{$('editText').value='';$('editForm').onsubmit=null};
-function switchChat(){ $('model').value=normalizeModel(current.model);if(!$('model').value)$('model').value='auto';renderedCount=-1;visibleFrom=Math.max(0,current.messages.length-60);imageForChat=null;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary':'Temporary';$('temp').setAttribute('aria-label',temporary?'Exit temporary chat':'Start temporary chat');$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value=drafts.get(current.id)||'';drafts.delete(current.id);$('prompt').style.height='';if($('prompt').value)$('prompt').dispatchEvent(new Event('input'));attachment=null;showAttachment();render();history();setModel();if(mobile.matches||prefs.autoSidebar)setSidebar(false);$('prompt').focus() }
+function switchChat(){ $('model').value=normalizeModel(current.model);if(!$('model').value)$('model').value='auto';renderedCount=-1;visibleFrom=Math.max(0,current.messages.length-60);imageForChat=null;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary':'Temporary';$('temp').setAttribute('aria-label',temporary?'Exit temporary chat':'Start temporary chat');$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value=drafts.get(current.id)||'';if(!current.messages.length)drafts.delete(current.id);$('draftStatus').textContent='';$('prompt').style.height='';if($('prompt').value)$('prompt').dispatchEvent(new Event('input'));attachment=null;showAttachment();render();history();setModel();if(mobile.matches||prefs.autoSidebar)setSidebar(false);$('prompt').focus() }
 function newChat(temp=false){changeConversation(create(),temp)}
 function markdown(parent,source){
   // Model HTML is disabled by the Markdown parser; KaTeX is rendered with trust off.
@@ -377,8 +418,8 @@ async function generate(bypassCache=false){
   }
 }
 
-$('composer').onsubmit=e=>{e.preventDefault();if(running)return;if(readingFile){$('notice').textContent='Wait for the attachment to finish loading.';return}const v=$('prompt').value.trim();if(!v&&!attachment){if(current.messages.at(-1)?.role==='user')generate();return}const display=v+(attachment?'\n[Attached: '+attachment.name+']':''), content=(v||'Describe and analyze this attachment.')+(attachment&&!attachment.image?'\n\nAttached text file ('+attachment.name+'):\n'+attachment.text:'');if(content.length>24000){$('notice').textContent='Message is too large.';return}if(!current.messages.length)current.title=(v||attachment.name).slice(0,55);if(current.messages.at(-1)?.role==='user'&&!confirm('Replace the unanswered message?'))return;if(current.messages.at(-1)?.role==='user')current.messages.pop();imageForChat=attachment?.image?{chat:current.id,data:attachment.image}:null;current.messages.push({role:'user',content,display,image:!!imageForChat});$('prompt').value='';$('prompt').style.height='';attachment=null;showAttachment();persist();render();generate()};
-$('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}};$('prompt').oninput=()=>{$('prompt').style.height='auto';$('prompt').style.height=Math.min($('prompt').scrollHeight,180)+'px'};
+$('composer').onsubmit=e=>{e.preventDefault();if(running)return;if(readingFile){$('notice').textContent='Wait for the attachment to finish loading.';return}const v=$('prompt').value.trim();if(!v&&!attachment){if(current.messages.at(-1)?.role==='user')generate();return}const display=v+(attachment?'\n[Attached: '+attachment.name+']':''), content=(v||'Describe and analyze this attachment.')+(attachment&&!attachment.image?'\n\nAttached text file ('+attachment.name+'):\n'+attachment.text:'');if(content.length>24000){$('notice').textContent='Message is too large.';return}if(!current.messages.length)current.title=(v||attachment.name).slice(0,55);if(current.messages.at(-1)?.role==='user'&&!confirm('Replace the unanswered message?'))return;if(current.messages.at(-1)?.role==='user')current.messages.pop();imageForChat=attachment?.image?{chat:current.id,data:attachment.image}:null;current.messages.push({role:'user',content,display,image:!!imageForChat});$('prompt').value='';$('draftStatus').textContent='';rememberDrafts();$('prompt').style.height='';attachment=null;showAttachment();persist();render();generate()};
+$('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}};$('prompt').oninput=()=>{updateDraftStatus();if($('folderFilter').value==='__drafts')history();$('prompt').style.height='auto';$('prompt').style.height=Math.min($('prompt').scrollHeight,180)+'px'};
 $('stop').onclick=()=>running?.abort();$('newChat').onclick=()=>newChat();$('search').oninput=history;$('folderFilter').onchange=history;$('openSide').onclick=()=>setSidebar(!sidebarOpen,true);$('closeSide').onclick=()=>setSidebar(false,true);$('scrim').onclick=()=>setSidebar(false,true);mobile.addEventListener('change',()=>setSidebar(!mobile.matches));$('model').onchange=()=>{prefs.defaultModel=$('model').value;write('ngp.prefs',prefs);setModel();};$('temp').onclick=()=>{newChat(!temporary)};$('attach').onclick=()=>$('file').click();$('file').onchange=()=>{const file=$('file').files[0];$('file').value='';if(file)attachFile(file);};
 async function attachFile(file){
   if(!file||running)return;
@@ -419,7 +460,7 @@ function usePrompt(text){
 }
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>usePrompt(b.dataset.prompt));
 $('export').onclick=()=>{if(!current.messages.length)return;const data=new Blob([current.messages.map(m=>'## '+(m.role==='user'?'You':'NGP AI')+'\n\n'+m.content).join('\n\n')],{type:'text/markdown'}),url=URL.createObjectURL(data),a=el('a');a.href=url;a.download='ngp-conversation.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-function theme(){document.body.dataset.accent=['neutral','blue','rose','green'].includes(prefs.accent)?prefs.accent:'neutral';document.body.classList.toggle('comfortable',prefs.density==='comfortable');document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('density').value=prefs.density||'compact';$('accent').value=prefs.accent||'neutral';$('autoSidebar').checked=!!prefs.autoSidebar;$('personality').value=prefs.personality||'default';$('autoTools').checked=!!prefs.autoTools;$('instructions').value=prefs.instructions||'';$('memory').value=prefs.memory||'';$('autoContinue').checked=prefs.autoContinue!==false;$('privateCache').checked=!!prefs.cache;$('external').checked=!!prefs.external;$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=accessKey()||'';$('prefs').showModal();refreshStatus()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,density:$('density').value,accent:$('accent').value,autoSidebar:$('autoSidebar').checked,personality:$('personality').value,autoTools:$('autoTools').checked,instructions:$('instructions').value,memory:$('memory').value,autoContinue:$('autoContinue').checked,cache:$('privateCache').checked,external:$('external').checked,largeText:$('largeText').checked,contrast:$('contrast').checked};if(!prefs.cache)cache.clear();write('ngp.prefs',prefs);if(accessKey()!==$('access').value)cache.clear();setAccessKey($('access').value);theme();refreshStatus()};$('density').onchange=()=>{prefs.density=$('density').value;theme()};$('accent').onchange=()=>{prefs.accent=$('accent').value;theme()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){if(!write('ngp.chats',[]))return;chats=[];drafts.clear();cache.clear();if(!temporary)changeConversation(create(),false,true)}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches&&!prefs.autoSidebar);newChat();$('prompt').blur();refreshStatus(true);
+function theme(){document.body.dataset.accent=['neutral','blue','rose','green'].includes(prefs.accent)?prefs.accent:'neutral';document.body.classList.toggle('comfortable',prefs.density==='comfortable');document.body.classList.toggle('light',prefs.theme==='light'||(prefs.theme==='system'&&systemTheme.matches));document.body.classList.toggle('large-text',!!prefs.largeText);document.body.classList.toggle('high-contrast',!!prefs.contrast)}systemTheme.addEventListener('change',theme);$('settings').onclick=()=>{$('theme').value=prefs.theme||'system';$('density').value=prefs.density||'compact';$('accent').value=prefs.accent||'neutral';$('autoSidebar').checked=!!prefs.autoSidebar;$('personality').value=prefs.personality||'default';$('autoTools').checked=!!prefs.autoTools;$('instructions').value=prefs.instructions||'';$('memory').value=prefs.memory||'';$('autoContinue').checked=prefs.autoContinue!==false;$('privateCache').checked=!!prefs.cache;$('external').checked=!!prefs.external;$('largeText').checked=!!prefs.largeText;$('contrast').checked=!!prefs.contrast;$('access').value=accessKey()||'';$('prefs').showModal();refreshStatus()};$('prefs').onclose=()=>{prefs={...prefs,theme:$('theme').value,density:$('density').value,accent:$('accent').value,autoSidebar:$('autoSidebar').checked,personality:$('personality').value,autoTools:$('autoTools').checked,instructions:$('instructions').value,memory:$('memory').value,autoContinue:$('autoContinue').checked,cache:$('privateCache').checked,external:$('external').checked,largeText:$('largeText').checked,contrast:$('contrast').checked};if(!prefs.cache)cache.clear();write('ngp.prefs',prefs);if(accessKey()!==$('access').value)cache.clear();setAccessKey($('access').value);theme();refreshStatus()};$('density').onchange=()=>{prefs.density=$('density').value;theme()};$('accent').onchange=()=>{prefs.accent=$('accent').value;theme()};$('theme').onchange=()=>{prefs.theme=$('theme').value;theme()};$('largeText').onchange=()=>{prefs.largeText=$('largeText').checked;theme()};$('contrast').onchange=()=>{prefs.contrast=$('contrast').checked;theme()};$('clear').onclick=()=>{if(!running&&confirm('Permanently remove all saved conversations from this browser?')){if(!write('ngp.chats',[]))return;chats=[];drafts.clear();rememberDrafts();cache.clear();if(!temporary)changeConversation(create(),false,true)}};document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&mobile.matches&&sidebarOpen){e.preventDefault();setSidebar(false,true)}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();newChat()}});theme();setSidebar(!mobile.matches&&!prefs.autoSidebar);restoreTab();$('prompt').blur();refreshStatus(true);
 async function refreshStatus(initial=false){
   const requestId=++usageRequest;
   try{
@@ -437,7 +478,8 @@ async function refreshStatus(initial=false){
   }catch{if(requestId!==usageRequest)return;$('releaseStatus').textContent='Server unreachable';$('providerStatus').textContent='Provider status unavailable.';updateUsageCorner(null,false);$('usageStatus').textContent='Backend status unavailable.';if(initial)$('notice').textContent='Cloud backend unavailable. Saved chats are still available.';}
 }
 
-window.addEventListener('pagehide',()=>running?.abort());
+window.addEventListener('pagehide',()=>{rememberDrafts();running?.abort()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)rememberDrafts()});
 window.addEventListener('offline',()=>{$('notice').textContent='You are offline. Saved chats are still available.';});
 window.addEventListener('online',()=>{if($('notice').textContent.startsWith('You are offline'))$('notice').textContent='';refreshStatus();});
 
@@ -575,7 +617,7 @@ function openPalette(){if(running||document.querySelector('dialog[open]'))return
 $('paletteOpen').onclick=openPalette;$('commandSearch').oninput=renderCommands;$('commandSearch').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('commandResults').querySelector('button')?.click();}};
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();}});
 
-$('hubLogin').onclick=()=>{if(running)return;if($('prompt').value&&!confirm('Sign in now? The current unsent draft will not be preserved.'))return;location.assign('/api/oauth/ngp/start');};
+$('hubLogin').onclick=()=>{if(running)return;if((temporary||attachment)&&!confirm('Sign in now? Temporary messages and attached files will be lost.'))return;location.assign('/api/oauth/ngp/start');};
 $('hubLogout').onclick=async()=>{try{const response=await fetch('/api/oauth/ngp/logout',{method:'POST'});if(!response.ok)throw Error('Could not sign out.');cache.clear();await refreshStatus();}catch(e){$('hubAccount').textContent=e.message;}};
 const hubResult=new URL(location.href).searchParams.get('ngp');
 if(hubResult){const clean=new URL(location.href);clean.searchParams.delete('ngp');window.history.replaceState(null,'',clean.href);$('notice').textContent=hubResult==='linked'?'NGP Hub account linked. Open Settings to manage your encrypted backup.':'NGP Hub sign-in was not completed. Try again from Settings.';}

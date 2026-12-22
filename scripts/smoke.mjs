@@ -101,6 +101,32 @@ try{
   await page.locator('#closeSide').click();
   assert.equal(await page.locator('#sidebar').isVisible(),false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  // Restore ordinary text after a refresh. Temporary text stays entirely in memory.
+  await page.locator('#prompt').fill('write after reload');
+  await page.reload();
+  await page.locator('#draftStatus').getByText(/Draft restored/).waitFor();
+  assert.equal(await page.locator('#prompt').inputValue(),'write after reload');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('ngp.chats').includes('write after reload')),false);
+  await page.locator('#temp').click();
+  await page.locator('#prompt').fill('ephemeral prompt');
+  await page.reload();
+  await page.locator('#usagePercent').getByText('99%',{exact:true}).waitFor();
+  assert.equal(await page.locator('#prompt').inputValue(),'');
+  assert.equal(await page.evaluate(()=>JSON.stringify(sessionStorage).includes('ephemeral prompt')),false);
+  await page.locator('#openSide').click();
+  await page.locator('#folderFilter').selectOption('__drafts');
+  await page.locator('#search').fill('write after reload');
+  await page.locator('#history .name').first().click();
+  assert.equal(await page.locator('#prompt').inputValue(),'write after reload');
+  await page.locator('#prompt').fill('');
+  await page.locator('#openSide').click();await page.locator('#newChat').click();
+  await page.locator('#prompt').fill('first prompt, still unsent');
+  await page.reload();
+  await page.locator('#draftStatus').getByText(/Draft restored/).waitFor();
+  assert.equal(await page.locator('#prompt').inputValue(),'first prompt, still unsent');
+  await page.locator('#send').click();
+  await page.locator('#messages').getByText('Test answer',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>JSON.stringify(sessionStorage).includes('first prompt, still unsent')),false);
   assert.deepEqual(errors,[]);
   console.log('Browser smoke test passed.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
