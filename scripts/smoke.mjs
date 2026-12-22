@@ -120,6 +120,8 @@ try{
   assert.equal(await page.locator('#prompt').inputValue(),'write after reload');
   await page.locator('#prompt').fill('');
   await page.locator('#openSide').click();await page.locator('#newChat').click();
+  await page.locator('#prompt').fill('another untouched draft');
+  await page.locator('#openSide').click();await page.locator('#newChat').click();
   await page.locator('#prompt').fill('first prompt, still unsent');
   await page.reload();
   await page.locator('#draftStatus').getByText(/Draft restored/).waitFor();
@@ -127,6 +129,16 @@ try{
   await page.locator('#send').click();
   await page.locator('#messages').getByText('Test answer',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>JSON.stringify(sessionStorage).includes('first prompt, still unsent')),false);
+  await page.locator('#openSide').click();
+  await page.locator('#folderFilter').selectOption('__drafts');
+  await page.locator('#history .name').filter({hasText:'another untouched draft'}).click();
+  assert.equal(await page.locator('#prompt').inputValue(),'another untouched draft');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('ngp.chats').includes('another untouched draft')),false);
+  await page.locator('#openSide').click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Discard draft another untouched draft'}).click();
+  await page.reload();
+  assert.equal(await page.evaluate(()=>JSON.stringify(sessionStorage).includes('another untouched draft')),false);
   assert.deepEqual(errors,[]);
   console.log('Browser smoke test passed.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

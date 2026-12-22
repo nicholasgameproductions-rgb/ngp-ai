@@ -28,19 +28,26 @@ function setAccessKey(value){
 const drafts=new Map();
 const draftKey='ngp.tab-drafts.v1';
 let draftTimer;
+// First prompts stay outside the saved conversation list and all backup exports.
+const firstPrompts=new Map();
 function rememberDrafts(){
   clearTimeout(draftTimer);
-  const saved=!!current?.messages.length, text=temporary?'':$('prompt').value;
-  if(!temporary&&saved){
-    if(text.trim())drafts.set(current.id,text);
-    else drafts.delete(current.id);
+  const text=temporary?'':$('prompt').value;
+  if(current&&!temporary){
+    if(text.trim()){
+      drafts.set(current.id,text);
+      if(!current.messages.length){
+        current.updated=Date.now();firstPrompts.set(current.id,current);
+      }
+    }else drafts.delete(current.id);
+    if(current.messages.length||!text.trim())firstPrompts.delete(current.id);
   }
-  const active=text.trim()?(saved?current.id:'new'):null;
+  const active=current&&text.trim()?current.id:null;
+  const pending=[...firstPrompts.values()].map(({id,model,updated})=>({id,model,updated}));
   try{
-    if(!drafts.size&&!active)sessionStorage.removeItem(draftKey);
-    else sessionStorage.setItem(draftKey,JSON.stringify({active,unsent:active==='new'?text:'',entries:[...drafts]}));
+    if(!drafts.size)sessionStorage.removeItem(draftKey);
+    else sessionStorage.setItem(draftKey,JSON.stringify({active,pending,entries:[...drafts]}));
   }catch{
-    try{sessionStorage.removeItem(draftKey)}catch{}
     if(active)$('draftStatus').textContent='Draft in memory only. Keep this tab open.';
   }
 }
@@ -48,9 +55,16 @@ function restoreTab(){
   let record;
   try{record=JSON.parse(sessionStorage.getItem(draftKey))}catch{}
   const known=new Map(chats.map(c=>[c.id,c]));
+  const entries=new Map();
   if(Array.isArray(record?.entries))for(const pair of record.entries){
-    if(Array.isArray(pair)&&known.has(pair[0])&&typeof pair[1]==='string')drafts.set(pair[0],pair[1].slice(0,24000));
+    if(Array.isArray(pair)&&typeof pair[0]==='string'&&typeof pair[1]==='string'&&pair[1].trim())entries.set(pair[0],pair[1].slice(0,24000));
   }
+  if(Array.isArray(record?.pending))for(const item of record.pending){
+    if(!entries.has(item?.id)||known.has(item.id))continue;
+    const c={...create(),id:item.id,model:normalizeModel(item.model),updated:Number(item.updated)||Date.now()};
+    firstPrompts.set(c.id,c);known.set(c.id,c);
+  }
+  for(const [id,text] of entries)if(known.has(id))drafts.set(id,text);
   const resume=record?.active==='new'&&typeof record.unsent==='string'?record.unsent.slice(0,24000):'';
   const next=resume?create():(drafts.has(record?.active)&&known.get(record.active))||create();
   if(resume)drafts.set(next.id,resume);
@@ -62,7 +76,7 @@ function updateDraftStatus(){
   const n=$('prompt').value.length;
   $('draftStatus').textContent=n>=18000?n.toLocaleString()+' / 24,000 characters':'';
   clearTimeout(draftTimer);
-  if(!temporary)draftTimer=setTimeout(rememberDrafts,220);
+  if(!temporary)draftTimer=setTimeout(()=>{rememberDrafts();if(!current.messages.length)history()},220);
 }
 let attachmentVersion=0,readingFile=0;
 function changeConversation(next,temp=false,discard=false){
@@ -71,12 +85,9 @@ function changeConversation(next,temp=false,discard=false){
   if(current&&!discard){
     if(temporary&&(current.messages.length||$('prompt').value||attachment)){
       if(!confirm('Leave this temporary chat? Its messages and draft will be lost.'))return;
-    }else if(attachment||(!current.messages.length&&$('prompt').value.trim())){
-      if(!confirm('Leave this chat and discard the unsent message or attachment?'))return;
-      drafts.delete(current.id);
-    }else if(!temporary&&current.messages.length){
-      if($('prompt').value) drafts.set(current.id,$('prompt').value);
-      else drafts.delete(current.id);
+    }else if(!temporary){
+      if(attachment&&!confirm('Leave this chat and discard its attachment? Your text stays in this tab.'))return;
+      rememberDrafts();
     }
   }
   if(recognition){
@@ -92,7 +103,7 @@ function changeConversation(next,temp=false,discard=false){
 let usageRequest=0;
 const create=()=>({id:crypto.randomUUID(),title:'New conversation',messages:[],model:normalizeModel(prefs.defaultModel),updated:Date.now()});
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
-function persist(){if(!temporary&&current&&!current.messages.length){chats=chats.filter(c=>c.id!==current.id);write('ngp.chats',chats)}if(!temporary&&current?.messages.length){current.updated=Date.now();const i=chats.findIndex(c=>c.id===current.id);if(i<0)chats.unshift(current);else chats[i]=current;write('ngp.chats',chats)} history()}
+function persist(){if(current?.messages.length)firstPrompts.delete(current.id);if(!temporary&&current&&!current.messages.length){chats=chats.filter(c=>c.id!==current.id);write('ngp.chats',chats)}if(!temporary&&current?.messages.length){current.updated=Date.now();const i=chats.findIndex(c=>c.id===current.id);if(i<0)chats.unshift(current);else chats[i]=current;write('ngp.chats',chats)} history()}
 const mobile=matchMedia('(max-width: 760px)');
 const systemTheme=matchMedia('(prefers-color-scheme: light)');
 let sidebarOpen=!mobile.matches&&!prefs.autoSidebar;
@@ -117,7 +128,7 @@ function history(){
   $('folderFilter').value=[...$('folderFilter').options].some(x=>x.value===folder)?folder:'';
   const activeFolder=$('folderFilter').value;
   const hits=new Map();
-  const matches=[...chats].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.updated-a.updated).filter(c=>{
+  const matches=[...firstPrompts.values(),...chats].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.updated-a.updated).filter(c=>{
     if(activeFolder==='__drafts'){
       if(!(c===current?$('prompt').value.trim():drafts.has(c.id)))return false;
     }else if(activeFolder&&!(activeFolder==='__pinned'?c.pinned:c.folder===activeFolder))return false;
@@ -127,11 +138,13 @@ function history(){
     if(indices.length)hits.set(c,indices);
     return indices.length||c.title.toLowerCase().includes(q)||(c===current?$('prompt').value:drafts.get(c.id)||'').toLowerCase().includes(q);
   });
-  if(!matches.length){root.append(el('li',q?'No matching chats.':activeFolder==='__drafts'?'No drafts in saved chats.':'No saved chats yet.','history-empty'));return}
+  if(!matches.length){root.append(el('li',q?'No matching chats.':activeFolder==='__drafts'?'No drafts in this tab.':'No saved chats yet.','history-empty'));return}
   for(const c of matches){
     const row=el('li',undefined,'chatrow'+(c.id===current?.id?' active':''));
-    const name=el('button',c.title,'name'),more=el('button','…','more');if(c.pinned)name.classList.add('pinned');more.title='Chat options';
-    name.title=c.title;name.dataset.chat=c.id;name.dataset.action='open';
+    const first=firstPrompts.has(c.id);
+    const title=first?(drafts.get(c.id)||'').trim().replace(/\s+/g,' ').slice(0,55):c.title;
+    const name=el('button',title,'name'),more=el('button','…','more');if(c.pinned)name.classList.add('pinned');more.title='Chat options';
+    name.title=title;name.dataset.chat=c.id;name.dataset.action='open';
     if(c.id===current?.id&&!temporary)name.setAttribute('aria-current','true');
     name.disabled=!!running;more.disabled=!!running;
     const indices=hits.get(c);
@@ -141,7 +154,7 @@ function history(){
       name.append(el('span',(start?'…':'')+text.slice(start,start+130).replace(/\s+/g,' '),'match-snippet'));
       name.title=c.title+' · '+indices.length+' matching messages';
     }
-    if(c!==current&&drafts.has(c.id)){
+    if(first||c!==current&&drafts.has(c.id)){
       name.prepend(el('span','Draft','draft-label'));
     }
     name.onclick=()=>{
@@ -153,6 +166,18 @@ function history(){
       else closeMatches();
     };
     more.dataset.chat=c.id;more.dataset.action='options';
+    if(first){
+      more.textContent='×';more.title='Discard draft';
+      more.setAttribute('aria-label','Discard draft '+title);
+      more.onclick=()=>{
+        if(running||!confirm('Discard this unsent draft?'))return;
+        firstPrompts.delete(c.id);drafts.delete(c.id);
+        if(c===current)changeConversation(create(),false,true);
+        else{rememberDrafts();history();$('search').focus()}
+        announce('Draft discarded.');
+      };
+      row.append(name,more);root.append(row);continue;
+    }
     more.setAttribute('aria-label','Options for '+c.title);
     more.onclick=()=>{
       if(running)return;
@@ -244,7 +269,7 @@ function editMessage(i){
 }
 $('editCancel').onclick=()=>$('editDialog').close();
 $('editDialog').onclose=()=>{$('editText').value='';$('editForm').onsubmit=null};
-function switchChat(){ $('model').value=normalizeModel(current.model);if(!$('model').value)$('model').value='auto';renderedCount=-1;visibleFrom=Math.max(0,current.messages.length-60);imageForChat=null;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary':'Temporary';$('temp').setAttribute('aria-label',temporary?'Exit temporary chat':'Start temporary chat');$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value=drafts.get(current.id)||'';if(!current.messages.length)drafts.delete(current.id);$('draftStatus').textContent='';$('prompt').style.height='';if($('prompt').value)$('prompt').dispatchEvent(new Event('input'));attachment=null;showAttachment();render();history();setModel();if(mobile.matches||prefs.autoSidebar)setSidebar(false);$('prompt').focus() }
+function switchChat(){ $('model').value=normalizeModel(current.model);if(!$('model').value)$('model').value='auto';renderedCount=-1;visibleFrom=Math.max(0,current.messages.length-60);imageForChat=null;$('temp').setAttribute('aria-pressed',String(temporary));$('temp').textContent=temporary?'Exit temporary':'Temporary';$('temp').setAttribute('aria-label',temporary?'Exit temporary chat':'Start temporary chat');$('temporaryNote').hidden=!temporary;$('notice').textContent='';$('prompt').value=drafts.get(current.id)||'';$('draftStatus').textContent='';$('prompt').style.height='';if($('prompt').value)$('prompt').dispatchEvent(new Event('input'));attachment=null;showAttachment();render();history();setModel();if(mobile.matches||prefs.autoSidebar)setSidebar(false);$('prompt').focus() }
 function newChat(temp=false){changeConversation(create(),temp)}
 function markdown(parent,source){
   // Model HTML is disabled by the Markdown parser; KaTeX is rendered with trust off.
