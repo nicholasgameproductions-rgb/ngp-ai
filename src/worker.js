@@ -8,8 +8,8 @@ import {availableProviders,externalFallback,providerHealth} from './providers.js
 
 const base=String.raw`You are NGP AI, an independent assistant by Nicholas Game Productions. You use open-weight language models hosted on Cloudflare; you are not ChatGPT. State your product identity and underlying model accurately. Match the user's language; short greetings like wsp, yo, and hi default to English. Answer simple questions directly. For hard problems, reason carefully, check calculations and assumptions, and explain relevant steps. Ask only useful clarifying questions. Do not claim access to web search, tools, or private information that is unavailable. Use normal Markdown for headings, lists, tables and fenced code; use \( ... \) or \[ ... \] for math. Prioritize finishing the answer within the available output budget.`;
 const buckets=new Map();
-const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-const sseHeaders=(model,mode)=>({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-NGP-Model':model,'X-NGP-Mode':mode});
+const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer'}});
+const sseHeaders=(model,mode)=>({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer','X-NGP-Model':model,'X-NGP-Mode':mode});
 const budget=env=>env.BUDGET.get(env.BUDGET.idFromName('ngp-ai-daily'));
 async function visitorKey(ip){
   const day=new Date().toISOString().slice(0,10);
@@ -28,6 +28,13 @@ function localStream(text){
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
+  // Block foreign browser fetches before allocating AI budget or opening storage.
+  // The Hub sign-in flow must remain able to return via a top-level navigation.
+  if(url.pathname.startsWith('/api/')){
+    const site=request.headers.get('Sec-Fetch-Site'),origin=request.headers.get('Origin');
+    const oauthNavigation=request.method==='GET'&&/^\/api\/oauth\/ngp\/(?:start|callback)$/.test(url.pathname)&&request.headers.get('Sec-Fetch-Mode')==='navigate';
+    if(!oauthNavigation&&(site==='same-site'||site==='cross-site'||(origin&&origin!==url.origin)))return json({error:'Origin not allowed.'},403);
+  }
   if(url.pathname.startsWith('/api/oauth/ngp/'))return hubAuth(request,env);
   if(!url.pathname.startsWith('/api/'))return env.ASSETS.fetch(request);
   const authorized=!env.ACCESS_TOKEN||request.headers.get('Authorization')==='Bearer '+env.ACCESS_TOKEN;

@@ -2,6 +2,8 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'
+  Cross-Origin-Resource-Policy: same-origin
   Permissions-Policy: camera=(), microphone=(self), geolocation=()
 /vendor/*
   Cache-Control: public, max-age=86400

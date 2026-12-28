@@ -17,3 +17,11 @@ test('uses compact plan when preferred reservation does not fit',async()=>{
   const response=await worker.fetch(req({model:'auto',messages:[{role:'user',content:'Derive an equation'}]}),{BUDGET,AI});
   assert.equal(response.status,200);assert.equal(model,'@cf/ibm-granite/granite-4.0-h-micro');assert.equal(response.headers.get('X-NGP-Economy'),'1');
 });
+
+test('foreign browser metadata cannot consume API budget',async()=>{
+  for(const site of ['same-site','cross-site']){
+    const r=await worker.fetch(req(valid,{'Sec-Fetch-Site':site}),{});
+    assert.equal(r.status,403);
+    assert.equal(r.headers.get('Cross-Origin-Resource-Policy'),'same-origin');
+  }
+});
