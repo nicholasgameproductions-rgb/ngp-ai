@@ -500,6 +500,16 @@ async function refreshStatus(initial=false){
       :s.locked?'Enter your access key to view the budget.':'Usage estimate unavailable.';
     if(initial&&!s.ready)$('notice').textContent='AI or usage protection is not configured.';
     else if(initial&&s.locked&&!key)$('notice').textContent='This workspace requires an access key. Open Settings.';
+    // A Control Center link asks for the existing admin view, not a new credential.
+    if(initial&&new URLSearchParams(location.search).get('admin')==='1'){
+      const url=new URL(location.href);url.searchParams.delete('admin');history.replaceState(null,'',url.pathname+url.search+url.hash);
+      if(s.admin===true)$('adminOpen').click();
+      else{
+        if(!$('prefs').open)$('settings').click();
+        const details=$('adminOpen').closest('details');if(details)details.open=true;
+        $('notice').textContent='Enter your existing workspace access key in Settings to open administration.';
+      }
+    }
   }catch{if(requestId!==usageRequest)return;$('releaseStatus').textContent='Server unreachable';$('providerStatus').textContent='Provider status unavailable.';updateUsageCorner(null,false);$('usageStatus').textContent='Backend status unavailable.';if(initial)$('notice').textContent='Cloud backend unavailable. Saved chats are still available.';}
 }
 

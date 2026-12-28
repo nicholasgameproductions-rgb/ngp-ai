@@ -82,3 +82,6 @@ Dedicated proof-bound authorization at the canonical AI and Hub domains shares o
 ### Site-wide allowance
 
 The top-right meter displays the remaining estimated daily workspace allowance from /api/status, not an individual visitor's quota or Cloudflare billing data. It refreshes after replies, when returning to the tab and once per minute while visible. Click it for usage details and the daily reset time. Protected workspaces require the existing access key. Unknown usage is shown as a dash. NGP Connect sharing sends only explicitly approved responses as unsent drafts, subject to the receiving site's deployment and browser popup support.
+
+
+The [NGP Control Center](https://nicholasgp.lol/admin/?service=ai) links to the existing private AI administration via `?admin=1`. It opens only when the workspace is already authorized, otherwise the access-key settings are shown. No cross-site credentials are transferred.
